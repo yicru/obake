@@ -16,6 +16,6 @@ test "$(plutil -extract CFBundleDisplayName raw "$plist")" = obake
 test "$(plutil -extract LSUIElement raw "$plist")" = true
 test "$(plutil -extract LSMultipleInstancesProhibited raw "$plist")" = true
 test -s "$app/Contents/Resources/Assets.car"
-lipo -verify_arch arm64 "$app/Contents/MacOS/obake"
+lipo "$app/Contents/MacOS/obake" -verify_arch arm64
 codesign --verify --deep --strict --verbose=2 "$app"
 codesign --display --verbose=2 "$app" 2>&1 | grep -F 'Signature=adhoc'
