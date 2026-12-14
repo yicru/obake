@@ -43,7 +43,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, Ob
         control.autosaveName = "ManagerControl"
         separator.autosaveName = "ManagerDivider"
         separator.button?.title = "|"
-        separator.button?.setAccessibilityLabel(String(localized: "obake の区切り"))
+        separator.button?.setAccessibilityLabel(String(localized: "status.divider"))
         control.button?.target = self
         control.button?.action = #selector(click(_:))
         control.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -73,14 +73,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, Ob
                 commands.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
             }
         }
-        add(String(localized: "menu.restore", defaultValue: "通常幅に戻す"), #selector(restore))
+        add(String(localized: "menu.restore"), #selector(restore))
         menu.addItem(.separator())
-        add(String(localized: "menu.settings", defaultValue: "設定…"), #selector(openPreferences), ",")
-        add(String(localized: "menu.arrange", defaultValue: "並べ方を見る…"), #selector(openGuide))
-        add(String(localized: "menu.recovery", defaultValue: "アイコンが見えないとき…"), #selector(openRecovery))
+        add(String(localized: "menu.settings"), #selector(openPreferences), ",")
+        add(String(localized: "menu.arrange"), #selector(openGuide))
+        add(String(localized: "menu.recovery"), #selector(openRecovery))
         menu.addItem(.separator())
-        add(String(localized: "menu.quit", defaultValue: "終了"), #selector(quit), "q")
-        commands.addItem(withTitle: String(localized: "menu.close", defaultValue: "閉じる"),
+        add(String(localized: "menu.quit"), #selector(quit), "q")
+        commands.addItem(withTitle: String(localized: "menu.close"),
                          action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         NSApp.mainMenu = main
     }
@@ -101,11 +101,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, Ob
         separator.length = folded ? 5_000 : NSStatusItem.variableLength
         control.button?.image = MenuMark.image(folded: folded)
         control.button?.setAccessibilityLabel(folded
-            ? String(localized: "obake、切り替えボタン、折りたたみ中")
-            : String(localized: "obake、切り替えボタン、通常幅"))
+            ? String(localized: "status.button.folded")
+            : String(localized: "status.button.normal"))
         control.button?.toolTip = folded
-            ? String(localized: "クリックで通常幅に戻す。右クリックでメニュー")
-            : String(localized: "クリックで折りたたむ。右クリックでメニュー")
+            ? String(localized: "status.tip.folded")
+            : String(localized: "status.tip.normal")
     }
 
     @objc func restore() { session.restore() }
@@ -125,7 +125,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, Ob
         if settings == nil {
             let root = SettingsView(app: self, preferences: preferences)
             let window = NSWindow(contentViewController: NSHostingController(rootView: root))
-            window.title = String(localized: "window.settings", defaultValue: "obake の設定")
+            window.title = String(localized: "window.settings")
             window.isReleasedWhenClosed = false
             window.isRestorable = false
             window.delegate = self

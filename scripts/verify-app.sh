@@ -4,6 +4,7 @@ app="${1:?supply the path to obake.app}"
 plist="$app/Contents/Info.plist"
 plutil -lint "$plist"
 test "$(plutil -extract CFBundleIdentifier raw "$plist")" = com.github.yicru.menubar-manager
+test "$(plutil -extract CFBundleDevelopmentRegion raw "$plist")" = en
 test "$(plutil -extract CFBundleName raw "$plist")" = obake
 test "$(plutil -extract CFBundleDisplayName raw "$plist")" = obake
 test "$(plutil -extract LSUIElement raw "$plist")" = true
@@ -31,6 +32,24 @@ for name in ["menubar-normal", "menubar-folded"] {
         }
     }
 }
-precondition(bundle.localizedString(forKey: "menu.restore", value: nil, table: nil) == "通常幅に戻す")
-print("Verified both 18 pt templates and Japanese menu strings.")
+
+func strings(_ language: String) throws -> [String: String] {
+    let file = path.appendingPathComponent("Contents/Resources/\(language).lproj/Localizable.strings")
+    let plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil)
+    guard let table = plist as? [String: String] else { fatalError("Invalid strings in \(file)") }
+    return table
+}
+let english = try strings("en")
+let japanese = try strings("ja")
+precondition(english["menu.restore"] == "Show All" && japanese["menu.restore"] == "通常幅に戻す")
+precondition(english.keys == japanese.keys)
+for (key, value) in english {
+    let translation = japanese[key]!
+    precondition(!value.isEmpty && !translation.isEmpty, "Missing text for \(key)")
+    for token in ["%@", "%d"] {
+        precondition(value.components(separatedBy: token).count == translation.components(separatedBy: token).count,
+                     "Incompatible placeholders for \(key)")
+    }
+}
+print("Verified both 18 pt templates and \(english.count) strings in English and Japanese.")
 SWIFT

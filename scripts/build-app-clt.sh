@@ -19,7 +19,7 @@ install -m 755 "$bin/obake" "$app/Contents/MacOS/obake"
 
 # Match literal Xcode build settings in the shared Info.plist.
 plist="$app/Contents/Info.plist"
-sed -e 's/[$](DEVELOPMENT_LANGUAGE)/ja/g' \
+sed -e 's/[$](DEVELOPMENT_LANGUAGE)/en/g' \
     -e 's/[$](EXECUTABLE_NAME)/obake/g' \
     -e 's/[$](PRODUCT_BUNDLE_IDENTIFIER)/com.github.yicru.menubar-manager/g' \
     -e 's/[$](MARKETING_VERSION)/0.2.0/g' \

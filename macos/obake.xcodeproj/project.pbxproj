@@ -30,6 +30,7 @@
 		7B594B6DB375E1BF3F23CDD6 /* Info.plist */ = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		5C9E91026862AC95188BD06E /* obake.app */ = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = obake.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0B9117138C12CCCCA13B733D /* MenuBarMacTests.xctest */ = { isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MenuBarMacTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		62DFDA001710EAFFC123B323 /* en */ = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = Resources/en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		62DFDA001710EAFFC123B322 /* ja */ = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = Resources/ja.lproj/Localizable.strings; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -131,9 +132,10 @@
 			};
 			buildConfigurationList = 73CA5ED3B75FDA1E847BE7D5 /* Build configuration list for Project */;
 			compatibilityVersion = "Xcode 14.0";
-			developmentRegion = ja;
+			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
+				en,
 				ja,
 				Base,
 			);
@@ -165,6 +167,7 @@
 		62DFDA001710EAFFC123B321 /* Localizable.strings */ = {
 			isa = PBXVariantGroup;
 			children = (
+				62DFDA001710EAFFC123B323 /* en */,
 				62DFDA001710EAFFC123B322 /* ja */,
 			);
 			name = Localizable.strings;

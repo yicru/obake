@@ -20,7 +20,7 @@ struct SettingsView: View {
                 settings
             }
         }
-        .frame(minWidth: 520, idealWidth: 560, minHeight: 400, idealHeight: 450)
+        .frame(minWidth: 540, idealWidth: 580, minHeight: 420, idealHeight: 490)
         .onExitCommand(perform: app.close)
     }
 
@@ -29,9 +29,9 @@ struct SettingsView: View {
             Image(nsImage: MenuMark.image(folded: folded))
                 .renderingMode(.template).accessibilityHidden(true)
             if folded {
-                Text("折りたたみ中")
+                Text("status.folded")
             } else {
-                Text("区切りは通常幅です")
+                Text("status.normal")
             }
         }
         .accessibilityElement(children: .combine)
@@ -42,43 +42,43 @@ struct SettingsView: View {
             HStack {
                 status
                 Spacer()
-                Button("並べ方を見る", action: app.openGuide)
-                Button("見えないとき", action: app.openRecovery)
+                Button("settings.arrange", action: app.openGuide)
+                Button("settings.recovery", action: app.openRecovery)
             }
             .padding()
             Form {
                 Section {
                     HStack {
-                        Text("表示を切り替えるキー").bold()
+                        Text("shortcut.title").bold()
                         Spacer()
                         if let active = preferences.active {
-                            Text("使用中　\(active.label)")
+                            Text(verbatim: formatted("shortcut.active", active.label))
                         } else {
-                            Text("未登録")
+                            Text("shortcut.inactive")
                         }
                     }
                     HStack {
-                        Picker("修飾キー", selection: $preferences.modifiers) {
+                        Picker("shortcut.modifiers", selection: $preferences.modifiers) {
                             ForEach(Shortcut.Modifiers.allCases, id: \.self) { modifier in
                                 Text(verbatim: modifier.label).tag(modifier)
                             }
                         }
                         .labelsHidden().frame(width: 110)
-                        Picker("英字", selection: $preferences.letter) {
+                        Picker("shortcut.letter", selection: $preferences.letter) {
                             ForEach(Shortcut.letters, id: \.self) { letter in
                                 Text(verbatim: String(letter)).tag(letter)
                             }
                         }
                         .labelsHidden().frame(width: 70)
-                        Button("適用", action: preferences.apply)
+                        Button("shortcut.apply", action: preferences.apply)
                             .buttonStyle(.borderedProminent)
                             .disabled(preferences.selection == preferences.active)
                         Spacer()
-                        Button("初期値に戻す", action: preferences.resetSelection)
+                        Button("shortcut.reset", action: preferences.resetSelection)
                             .buttonStyle(.link)
                     }
                     if let error = preferences.shortcutError { warning(error) }
-                    Text("他のアプリと重複しても登録できる場合があります。両方で動作を試してください。")
+                    Text("shortcut.conflicts")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 Section {
@@ -88,8 +88,8 @@ struct SettingsView: View {
             }
             .formStyle(.grouped)
             HStack {
-                Button("通常幅に戻す", action: app.restore)
-                Text("設定を開くと通常幅に戻ります。")
+                Button("menu.restore", action: app.restore)
+                Text("settings.restoreHint")
                     .font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 quitButton
@@ -101,21 +101,21 @@ struct SettingsView: View {
     @ViewBuilder private var login: some View {
         switch preferences.login {
         case .notRegistered, .enabled:
-            Toggle("ログイン時に起動", isOn: Binding(
+            Toggle("login.title", isOn: Binding(
                 get: { preferences.login == .enabled },
                 set: preferences.setLogin
             ))
             .toggleStyle(.switch)
         case .requiresApproval:
-            Text("ログイン時の起動は承認待ちです。「一般」の「ログイン項目と機能拡張」で許可してください。")
+            Text("login.approval")
             HStack {
-                Button("システム設定を開く…") { SMAppService.openSystemSettingsLoginItems() }
-                Button("登録を解除") { preferences.setLogin(false) }
+                Button("login.systemSettings") { SMAppService.openSystemSettingsLoginItems() }
+                Button("login.remove") { preferences.setLogin(false) }
             }
         case nil:
-            Text("ログイン時に起動するには、obake.app から開いてください。")
+            Text("login.unbundled")
         default:
-            Text("ログイン項目を取得できません。obake.app を手動で開けば切り替えられます。")
+            Text("login.unavailable")
         }
     }
 
@@ -138,32 +138,32 @@ struct SettingsView: View {
                         .accessibilityHidden(true)
                     if tried {
                         if folded {
-                            Text("左の項目に変化はありましたか？").font(.title2.bold())
-                            Text("区切りを広げました。メニューバーを確認してください。")
+                            Text("trial.question").font(.title2.bold())
+                            Text("trial.check")
                         } else {
-                            Text("通常幅に戻りました").font(.title2.bold())
-                            Text("次からは、お化けの印をクリックして切り替えられます。")
+                            Text("trial.restored").font(.title2.bold())
+                            Text("trial.next")
                         }
                         status
                     } else {
-                        Text("隠す項目を、左へ。").font(.title2.bold())
+                        Text("guide.title").font(.title2.bold())
                         arrangement
-                        Text("⌘ を押しながら、動かせる項目をひとつだけ縦線の左へドラッグします。お化けの印は右に残してください。")
-                        Text("画面収録・入力監視・アクセシビリティの許可は不要です。")
+                        Text("guide.drag")
+                        Text("guide.privacy")
                             .font(.callout).foregroundStyle(.secondary)
                     }
                     if let active = preferences.active {
-                        Text("印をクリックするか、\(active.label) で切り替えます。")
+                        Text(verbatim: formatted("guide.toggle", active.label))
                         if active == Shortcut() && !tried {
-                            Text("Control + Option + Command + M")
+                            Text("guide.defaultKeys")
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                     }
                     if let error = preferences.shortcutError {
                         warning(error)
-                        Button("キーを設定…", action: app.openPreferences)
+                        Button("guide.setShortcut", action: app.openPreferences)
                     }
-                    Button("アイコンが見えないとき…", action: app.openRecovery)
+                    Button("menu.recovery", action: app.openRecovery)
                         .buttonStyle(.link)
                 }
                 .multilineTextAlignment(.center)
@@ -173,18 +173,18 @@ struct SettingsView: View {
             SwiftUI.Divider()
             HStack {
                 if tried {
-                    Button("変わらないとき", action: app.openGuide)
+                    Button("trial.retry", action: app.openGuide)
                     Spacer()
                     if folded {
-                        Button("通常幅に戻して完了", action: app.close)
+                        Button("trial.finish", action: app.close)
                             .keyboardShortcut(.defaultAction)
                     } else {
-                        Button("完了", action: app.close).keyboardShortcut(.defaultAction)
+                        Button("trial.done", action: app.close).keyboardShortcut(.defaultAction)
                     }
                 } else {
-                    Button("あとで", action: app.close)
+                    Button("guide.later", action: app.close)
                     Spacer()
-                    Button("切り替えを試す", action: app.beginTrial)
+                    Button("guide.try", action: app.beginTrial)
                         .keyboardShortcut(.defaultAction)
                 }
             }
@@ -194,15 +194,15 @@ struct SettingsView: View {
 
     private var arrangement: some View {
         HStack(spacing: 14) {
-            Label("隠す項目", systemImage: "cloud")
+            Label("guide.hide", systemImage: "cloud")
             SwiftUI.Divider().frame(height: 22).overlay(.primary)
-            Label("残す項目", systemImage: "bell")
+            Label("guide.keep", systemImage: "bell")
             Image(nsImage: MenuMark.image(folded: false)).renderingMode(.template)
         }
         .padding(.horizontal, 24).padding(.vertical, 10)
         .background(.quaternary, in: Capsule())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("左から、隠す項目、区切り、残す項目、お化けの切り替えボタン")
+        .accessibilityLabel("guide.order")
     }
 
     private var recovery: some View {
@@ -210,30 +210,30 @@ struct SettingsView: View {
             Form {
                 Section {
                     status
-                    Text("印を押せないときは、Finder で起動中の obake.app をもう一度開いてください。通常幅に戻り、設定が開きます。")
+                    Text("recovery.reopen")
                     if let active = preferences.active {
-                        Text("折りたたみ中は \(active.label) でも戻せます。")
+                        Text(verbatim: formatted("recovery.shortcut", active.label))
                     }
-                } header: { Text("1　通常幅に戻す") }
+                } header: { Text("recovery.resetTitle") }
                 Section {
-                    Text("Finder を手前にするか、ディスプレイの表示領域を広げます。外部ディスプレイがあれば、そちらでも試せます。")
-                } header: { Text("2　表示する場所を広げる") }
+                    Text("recovery.space")
+                } header: { Text("recovery.spaceTitle") }
                 Section {
-                    Text("⌘ を押しながら、縦線とお化けの印を右へドラッグします。動かせないシステム項目はそのままで構いません。")
-                } header: { Text("3　区切りと印を右へ移す") }
+                    Text("recovery.move")
+                } header: { Text("recovery.moveTitle") }
             }
             .formStyle(.grouped)
             HStack {
                 quitButton
                 Spacer()
-                Button("設定に戻る", action: app.openPreferences)
-                Button("通常幅に戻す", action: app.restore).keyboardShortcut(.defaultAction)
+                Button("recovery.back", action: app.openPreferences)
+                Button("menu.restore", action: app.restore).keyboardShortcut(.defaultAction)
             }
             .padding()
         }
     }
 
     private var quitButton: some View {
-        Button("終了", action: app.quit)
+        Button("menu.quit", action: app.quit)
     }
 }

@@ -3,6 +3,10 @@ import Foundation
 import MenuBarCore
 import ServiceManagement
 
+func formatted(_ key: String.LocalizationValue, _ value: CVarArg) -> String {
+    String.localizedStringWithFormat(String(localized: key), value)
+}
+
 @MainActor
 final class Preferences: ObservableObject {
     private static let key = "ToggleShortcut"
@@ -46,13 +50,13 @@ final class Preferences: ObservableObject {
             active = keys.active
             UserDefaults.standard.set(selection.value, forKey: Self.key)
             shortcutError = keys.failedToRelease
-                ? String(localized: "以前のキーを解放できません。obake を再起動してください。")
+                ? String(localized: "shortcut.releaseError")
                 : nil
         } catch {
             let code = (error as? HotKeys.Failure)?.status ?? -1
             shortcutError = active == nil
-                ? String(localized: "キーを登録できませんでした（\(code)）。印をクリックするか、設定で別のキーを選んでください。")
-                : String(localized: "新しいキーを登録できませんでした（\(code)）。前のキーを引き続き使えます。別の組み合わせを選んでください。")
+                ? formatted("shortcut.startError", code)
+                : formatted("shortcut.changeError", code)
         }
     }
 
@@ -71,7 +75,7 @@ final class Preferences: ObservableObject {
             default: break
             }
         } catch {
-            loginError = String(localized: "ログイン項目を変更できませんでした。\(error.localizedDescription)")
+            loginError = formatted("login.error", error.localizedDescription)
         }
     }
 }
