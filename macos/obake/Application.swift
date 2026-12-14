@@ -49,8 +49,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, Ob
     }
 
     private func buildMenu() {
+        // Accessory apps have no visible application menu. Supply only the local
+        // key equivalents for the frontmost window, without monitoring events.
+        let main = NSMenu()
+        let commands = NSMenu(title: "obake")
+        main.addItem(withTitle: "obake", action: nil, keyEquivalent: "").submenu = commands
         func add(_ title: String, _ action: Selector, _ key: String = "") {
             menu.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
+            if !key.isEmpty {
+                commands.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
+            }
         }
         add(String(localized: "通常幅に戻す"), #selector(restore))
         menu.addItem(.separator())
@@ -59,6 +67,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, Ob
         add(String(localized: "アイコンが見えないとき…"), #selector(openRecovery))
         menu.addItem(.separator())
         add(String(localized: "終了"), #selector(quit), "q")
+        commands.addItem(withTitle: String(localized: "閉じる"),
+                         action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        NSApp.mainMenu = main
     }
 
     @objc private func click(_ sender: NSStatusBarButton) {

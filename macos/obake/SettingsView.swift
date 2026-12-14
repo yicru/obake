@@ -234,6 +234,6 @@ struct SettingsView: View {
     }
 
     private var quitButton: some View {
-        Button("終了", action: app.quit).keyboardShortcut("q")
+        Button("終了", action: app.quit)
     }
 }
