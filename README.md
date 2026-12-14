@@ -2,7 +2,7 @@
 
 **メニューバーで、いつも使うものを右に。** 左の項目はお化けの印をクリックして畳み、もう一度クリックして呼び戻します。Apple Silicon の macOS 26 向けに SwiftUI と AppKit で作った検証版です。
 
-![obake のロゴ、マーク、通常時と折りたたみ時の印、アプリアイコン](brand/preview.png)
+![obake の印とメニューバーを囲む網点の波](brand/hero.png)
 
 ## Mac で試す
 
@@ -36,7 +36,7 @@ Xcode からは [macos/obake.xcodeproj](macos/obake.xcodeproj) の共有 Scheme 
 
 ## 開発と検証
 
-- [Mac 実機試験と CI](docs/macos.md)　Swift 版の画面とログイン動作は実機試験待ちです。上の画像は[ブランド素材](brand/README.md)の見本です。
+- [Mac 実機試験と CI](docs/macos.md)　Swift 版の画面とログイン動作は実機試験待ちです。上の画像はイメージです。[印の2状態とアプリアイコンの見本](brand/README.md)もあります。
 - [構成と復旧条件](docs/design.md) ／ [機能比較・権限・配布](docs/research.md)
 - [MenuBarCore](Sources/MenuBarCore) は外部依存のない Swift Package です。Linux でも Swift 6.0 以降の `swift test` で確認できます。
 - [旧 Rust 版](crates) は比較用に残しています。比較元は `de87550`。テストは `cargo test --workspace --locked`、旧版のビルドと実測は[旧試験記録](docs/legacy-rust.md)を参照してください。

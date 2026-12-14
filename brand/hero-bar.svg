@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="990" height="84" viewBox="0 0 990 84">
+  <title>obake</title>
+  <defs>
+    <linearGradient id="fade">
+      <stop stop-color="#0c0d11" stop-opacity="0"/>
+      <stop offset=".4" stop-color="#0c0d11" stop-opacity=".88"/>
+    </linearGradient>
+  </defs>
+  <rect x=".5" y=".5" width="989" height="83" rx="20" fill="url(#fade)" stroke="#42434b" stroke-opacity=".55"/>
+  <g fill="none" stroke="#b8e5e1" stroke-width="3.5" stroke-dasharray=".2 6" stroke-linecap="round">
+    <path opacity=".36" d="M182 50h29l-3-12a11 11 0 0 0-22 0ZM193 56h6"/>
+    <path opacity=".68" d="M264 29h30v27h-30ZM264 37h30M272 44h16M272 50h16"/>
+    <path d="M350 29h28q4 0 4 4v16q0 4-4 4h-18l-9 6v-6q-4 0-4-4V33q0-4 3-4Z"/>
+  </g>
+  <g fill="none" stroke="#f4f5fa" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <g opacity=".8">
+      <rect x="437" y="29" width="32" height="26" rx="5"/>
+      <path d="m444 37 6 5-6 5m10 0h7"/>
+    </g>
+    <path d="M522 35h7m8 0h16m-31 14h16m8 0h7"/>
+    <circle cx="533" cy="35" r="4"/><circle cx="542" cy="49" r="4"/>
+    <path opacity=".5" d="M606 23v38"/>
+    <path d="M700 37q14-12 28 0m-23 6q9-8 18 0m-13 6q4-4 8 0m-4 6h.1"/>
+    <rect x="763" y="32" width="38" height="20" rx="4"/>
+    <rect x="768" y="37" width="22" height="10" rx="1" fill="white" stroke="none"/>
+    <path d="M806 40v4"/>
+  </g>
+</svg>
