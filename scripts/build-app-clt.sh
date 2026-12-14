@@ -17,16 +17,16 @@ iconset="$work/AppIcon.iconset"
 mkdir -p "$app/Contents/MacOS" "$resources" "$iconset"
 install -m 755 "$bin/obake" "$app/Contents/MacOS/obake"
 
-# Resolve the Xcode build settings in the shared Info.plist.
+# Match literal Xcode build settings in the shared Info.plist.
 plist="$app/Contents/Info.plist"
-sed -e 's/$(DEVELOPMENT_LANGUAGE)/ja/g' \
-    -e 's/$(EXECUTABLE_NAME)/obake/g' \
-    -e 's/$(PRODUCT_BUNDLE_IDENTIFIER)/com.github.yicru.menubar-manager/g' \
-    -e 's/$(MARKETING_VERSION)/0.2.0/g' \
-    -e 's/$(CURRENT_PROJECT_VERSION)/2/g' \
-    -e 's/$(MACOSX_DEPLOYMENT_TARGET)/26.0/g' \
+sed -e 's/[$](DEVELOPMENT_LANGUAGE)/ja/g' \
+    -e 's/[$](EXECUTABLE_NAME)/obake/g' \
+    -e 's/[$](PRODUCT_BUNDLE_IDENTIFIER)/com.github.yicru.menubar-manager/g' \
+    -e 's/[$](MARKETING_VERSION)/0.2.0/g' \
+    -e 's/[$](CURRENT_PROJECT_VERSION)/2/g' \
+    -e 's/[$](MACOSX_DEPLOYMENT_TARGET)/26.0/g' \
     "$source_dir/Info.plist" > "$plist"
-if grep -F '$(' "$plist"; then
+if grep -F "\$(" "$plist"; then
     echo "Unresolved Info.plist build setting" >&2
     exit 1
 fi

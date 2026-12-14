@@ -58,8 +58,8 @@ jobs:
           test "$(xcrun --find swift)" = "$DEVELOPER_DIR/usr/bin/swift"
           xcrun --sdk macosx --show-sdk-version
           swift --version
-      - run: swift test
       - run: ./scripts/build-app-clt.sh
+      - run: swift test
 
   macos:
     runs-on: macos-26
@@ -75,6 +75,7 @@ jobs:
           xcrun --sdk macosx --show-sdk-version
           xcodebuild -version
           swift --version
+          echo "DEVELOPER_DIR=$(xcode-select -p)" >> "$GITHUB_ENV"
       - run: swift test
       - name: Build, run Swift Testing and verify ad hoc signing
         run: ./scripts/test-macos.sh
