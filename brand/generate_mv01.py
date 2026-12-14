@@ -1,7 +1,11 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy==2.5.5", "pillow==13.0.0"]
+# ///
 """Render the selected MV-01 wave, English hero and social card.
 
 Adapted from docs/brand-mv-01/scripts/generate_mv01.py at 78bbb3f.
-All files stay under brand/mv-01. The app uses separate flat artwork.
+All output images stay under brand/mv-01. The app uses separate flat artwork.
 """
 
 import argparse
@@ -9,6 +13,7 @@ import math
 from pathlib import Path
 
 import numpy as np
+from mv01_type import REVISION, Setting, font_path, text_mask
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, features
 
 OUT = Path(__file__).resolve().parent / "mv-01"
@@ -413,7 +418,7 @@ def render_mv01_halftone_wave(W: int, H: int, inter: Path) -> Image.Image:
     return canvas.convert("RGB")
 
 
-def place_lockup(canvas: Image.Image, *, download: bool):
+def place_lockup(canvas: Image.Image, *, download: bool, offset_y: int = 0):
     """Share the supplied wordmark and exact layout with the type studies."""
     im = canvas.convert("RGBA")
     draw = ImageDraw.Draw(im)
@@ -421,6 +426,7 @@ def place_lockup(canvas: Image.Image, *, download: bool):
 
     x = round(104 * scale)
     top = (im.height - round((500 if download else 381) * scale)) // 2
+    top += round(offset_y * scale)
     logo = extract_01_lockup_rgba(round(300 * scale))
     im.alpha_composite(logo, (x, top))
     if download:
@@ -429,40 +435,40 @@ def place_lockup(canvas: Image.Image, *, download: bool):
     return im, x, top, scale
 
 
-def add_copy(canvas: Image.Image, inter_path: Path, *, download: bool = False):
-    """Keep the download button off the social card and repository preview."""
-    im, x, top, scale = place_lockup(canvas, download=download)
-    draw = ImageDraw.Draw(im)
-
-    def font(size, weight):
-        face = ImageFont.truetype(str(inter_path), round(size * scale))
-        face.set_variation_by_axes([min(32, max(14, face.size)), weight])
-        return face
-
-    for i, line in enumerate(("Hide menu", "bar icons.")):
-        draw.text(
-            (x, top + round((144 + i * 98) * scale)), line, font=font(96, 700), fill="white", anchor="lt"
-        )
-    draw.text(
-        (x, top + round(354 * scale)),
-        "Bring them back with a click.",
-        font=font(37, 450),
-        fill="#A6ADBE",
-        anchor="lt",
+def add_copy(canvas: Image.Image, archivo: Path, *, download: bool = False) -> Image.Image:
+    """Use study 06 from the second round, including its two-line alignment."""
+    # Raise the shorter block so the wide first line clears the faded menu bar.
+    layer, x, top, scale = place_lockup(
+        Image.new("RGBA", canvas.size), download=download, offset_y=0 if download else -16
     )
+
+    def ink(text: str, setting: Setting, width: int):
+        return text_mask(archivo, text, setting, scale, variations={b"Width": width})
+
+    lines = [ink(text, Setting(98, 750, -0.055), 125) for text in ("Hide menu", "bar icons.")]
+    leading = round(94 * scale)
+    y = top + round(228 * scale) - (lines[0].height + leading) // 2
+    for i, line in enumerate(lines):
+        layer.paste("white", (x, y + i * leading), line)
+    sub = ink("Bring them back with a click.", Setting(37, 470, -0.012), 110)
+    layer.paste("#A6ADBE", (x, top + round(354 * scale)), sub)
     if download:
-        y = top + 449
-        draw.text((x + 159, y + 33), "Download for macOS", font=font(25, 650), fill="#08080A", anchor="mm")
-    return im.convert("RGB")
+        button = ink("Download for macOS", Setting(25, 660, -0.012), 105)
+        layer.paste("#08080A", (x + (318 - button.width) // 2, top + 449 + (68 - button.height) // 2), button)
+    return Image.alpha_composite(canvas.convert("RGBA"), layer).convert("RGB")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("inter", type=Path, help="Inter variable font (opsz, wght)")
+    parser.add_argument("inter", type=Path, nargs="?", help="Optional local Inter variable font (opsz, wght)")
+    parser.add_argument("--cache", type=Path, default=Path.home() / ".cache/obake/mv-01" / REVISION)
     args = parser.parse_args()
-    hero = render_mv01_halftone_wave(1920, 1080, args.inter)
+    args.cache.mkdir(parents=True, exist_ok=True)
+    inter = args.inter or font_path(args.cache, "Inter")
+    archivo = font_path(args.cache, "Archivo")
+    hero = render_mv01_halftone_wave(1920, 1080, inter)
     hero.save(OUT / "hero-1920x1080.png", optimize=True)
-    add_copy(hero, args.inter).save(OUT / "readme-1920x1080.png", optimize=True)
-    add_copy(hero, args.inter, download=True).save(OUT / "hero-1920x1080-copy.png", optimize=True)
-    card = render_mv01_halftone_wave(1200, 630, args.inter)
-    add_copy(card, args.inter).save(OUT / "ogp-1200x630.png", optimize=True)
+    add_copy(hero, archivo).save(OUT / "readme-1920x1080.png", optimize=True)
+    add_copy(hero, archivo, download=True).save(OUT / "hero-1920x1080-copy.png", optimize=True)
+    card = render_mv01_halftone_wave(1200, 630, inter)
+    add_copy(card, archivo).save(OUT / "ogp-1200x630.png", optimize=True)

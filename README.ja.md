@@ -39,6 +39,7 @@ CLT での初回試験時に Swift Testing と SwiftSyntax をダウンロード
 ## 開発と検証
 
 - [Mac 実機試験と CI](docs/macos.md)　Swift 版の画面とログイン動作は実機試験待ちです。上の画像はイメージです。[印の2状態とアプリアイコンの見本](brand/README.md)もあります。
+- メイン画像の見出しと説明文には Google Fonts の [Archivo](https://fonts.google.com/specimen/Archivo) を使っています。[SIL Open Font License 1.1](https://github.com/google/fonts/blob/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/archivo/OFL.txt) で配布されています。[組版と入手元](brand/README.md#typography)も参照してください。
 - [構成と復旧条件](docs/design.md) ／ [機能比較・権限・配布](docs/research.md)
 - 比較用に [Xcode プロジェクト](macos/obake.xcodeproj) と共有 Scheme `obake` も残しています。
 - [MenuBarCore](Sources/MenuBarCore) は外部依存のない Swift Package です。Linux でも Swift 6.0 以降の `swift test` で確認できます。

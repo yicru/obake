@@ -2,11 +2,11 @@
 
 [Open the overview at full size](overview.png) to compare all 24 treatments at 40%. The seven sheets below show a half-size hero next to the original lettering at 100%. Each number refers to the same design across the overview, sheets and exported PNGs.
 
-The [current hero](../../hero-1920x1080-copy.png) and [social card](../../ogp-1200x630.png) still use Inter. These studies keep the original obake wordmark, menu bar and halftone wave. [Round one](../README.md) covers eight more closely related settings.
+**[06 · Archivo](02-wide.png)** was selected for the [README hero](../../readme-1920x1080.png), [landing page](../../hero-1920x1080-copy.png) and [social card](../../ogp-1200x630.png). The final [type settings](../../../README.md#typography) also use Archivo for the subheading and button. These studies keep the original obake wordmark, menu bar and halftone wave. [Round one](../README.md) covers eight more closely related settings.
 
-## Three to try
+## Original shortlist
 
-- **[04 · Unbounded](02-wide.png)** is my first choice. The wide lowercase letters and single-storey **a** pick up the round forms of the logo. The two lines end at almost the same point, so the headline holds its shape at thumbnail size.
+- **[04 · Unbounded](02-wide.png)** was the initial recommendation. The wide lowercase letters and single-storey **a** pick up the round forms of the logo. The two lines end at almost the same point, so the headline holds its shape at thumbnail size.
 - **[08 · Big Shoulders Display](03-condensed.png)** fits the whole sentence on one line. The tall, narrow letters give the headline almost the same height as one line of the two-line designs. The long line points across to the menu bar.
 - **[18 · Pixelify Sans](06-pixel.png)** pairs a stepped lowercase headline with a quiet Geist Mono subheading. The square steps echo the spacing of the dots in the wave, while the smooth logo remains distinct. Check the small **e** at your final display size.
 
@@ -26,7 +26,7 @@ The [current hero](../../hero-1920x1080-copy.png) and [social card](../../ogp-12
 
 Read the figures on the overview as **weight / tracking in em**. Each group sheet also gives the headline size and line spacing in pixels at 1920 × 1080. Tracking applies within words and preserves pair kerning. The single-line layouts bring the logo and button 40 px closer to the headline on each side.
 
-The subheading alternates between Inter (36 px, weight 435, −0.016 em) and Geist Mono (30 px, weight 445, −0.025 em). The button always uses Inter (25 px, weight 630, −0.012 em). The clock and terminal prompt use the Inter lettering already in the [clean hero](../../hero-1920x1080.png).
+In the archived comparisons, the subheading alternates between Inter (36 px, weight 435, −0.016 em) and Geist Mono (30 px, weight 445, −0.025 em). The button always uses Inter (25 px, weight 630, −0.012 em). The clock and terminal prompt use the Inter lettering already in the [clean hero](../../hero-1920x1080.png).
 
 ## Font sources and licenses
 

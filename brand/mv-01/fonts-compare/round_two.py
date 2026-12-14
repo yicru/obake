@@ -24,7 +24,6 @@ GOOGLE = {
     ),
     "unbounded": ("Unbounded[wght].ttf", "323b511be380c8d474ef030686b71aedde501f8d9cd46da558b7c40454372c3f"),
     "syne": ("Syne[wght].ttf", "ce5ac77142a65cab2248a1a2ebb740b1d4d9c20b52488877d3ff664d1356104a"),
-    "archivo": ("Archivo[wdth,wght].ttf", "0e094a7d3c7c4c25cf1310c4b30014f1dae9332220b1c2c88f4fa996f0b05053"),
     "lexendzetta": (
         "LexendZetta[wght].ttf",
         "705ba2f80f8daf3c93b9aec2798d054e5f31cb1bded00f1706800549f47c35df",

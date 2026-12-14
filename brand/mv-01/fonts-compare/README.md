@@ -2,7 +2,7 @@
 
 [Round two](round-2/README.md) compares 24 layouts across seven styles, including wide, condensed, monospaced and pixel lettering.
 
-Eight families on the same artwork. Each row pairs a 35% landing page mockup with a full-size crop of its headline and subheading. Open the [full comparison sheet](comparison.png) to inspect the spacing. The [current Inter version](../hero-1920x1080-copy.png) is available as a reference.
+Eight families on the same artwork. Each row pairs a 35% landing page mockup with a full-size crop of its headline and subheading. Open the [full comparison sheet](comparison.png) to inspect the spacing. The [final artwork](../hero-1920x1080-copy.png) uses Archivo from the second round.
 
 ## Shortlist
 
@@ -56,4 +56,4 @@ PYTHONDONTWRITEBYTECODE=1 uv run --no-project --script brand/mv-01/fonts-compare
 
 [compare.py](compare.py) downloads the pinned fonts to `~/.cache/obake/mv-01/` under the source revision. Use `--cache PATH` to choose another directory. It checks each SHA-256 digest before loading a font. Pillow needs libraqm support for tabular figures. The script stops if that support or a pinned file is unavailable.
 
-Edit the `STUDIES` settings to adjust a candidate. The command rebuilds only this folder’s 16 previews and comparison sheet. The primary artwork keeps its existing headline until a family is selected.
+Edit the `STUDIES` settings to adjust a candidate. The command rebuilds only this folder’s 16 previews and comparison sheet. The main artwork has its own [generator](../../generate_mv01.py).

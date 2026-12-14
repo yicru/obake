@@ -38,5 +38,6 @@ See the [user guide](docs/guide.md) for keyboard shortcuts, login items, and mig
 
 - [MenuBarCore](Sources/MenuBarCore) contains the shared Swift code. Run `swift test` on Linux with Swift 6 or later for the eight core tests. macOS adds a ninth test covering 156 physical key combinations.
 - The [SwiftUI and AppKit app](macos/obake) shares its sources and [artwork](brand/README.md) with the [Xcode project](macos/obake.xcodeproj). CI exercises both build paths. The image above is an illustration. On-device checks for the Swift UI and login behavior are pending.
+- The hero uses [Archivo](https://fonts.google.com/specimen/Archivo) from Google Fonts under the [SIL Open Font License 1.1](https://github.com/google/fonts/blob/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/archivo/OFL.txt). See the [type settings and font sources](brand/README.md#typography).
 - The [Mac test plan](docs/macos.md), [design notes](docs/design.md), and [research](docs/research.md) are in Japanese.
 - The [legacy Rust implementation](crates) remains available for comparison with commit `de87550`. Run `cargo test --workspace --locked` or read the [original Mac test results](docs/legacy-rust.md) in Japanese.

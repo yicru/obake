@@ -45,11 +45,29 @@ The [generator](generate_mv01.py) adapts MV-01 from `78bbb3f` in `docs/brand-mv-
 - [Landing page mockup](mv-01/hero-1920x1080-copy.png) shows the proposed “Download for macOS” button. The preview currently builds from source.
 - [Social card](mv-01/ogp-1200x630.png) uses a separate 1200 × 630 layout.
 
-[Compare 24 headline treatments in seven styles](mv-01/fonts-compare/round-2/README.md) or [review the first eight families](mv-01/fonts-compare/README.md). Both studies link to the font sources and licenses. The current artwork keeps Inter for the English copy. The clock uses Inter with tabular figures, and the terminal prompt also uses Inter.
+### Typography
 
-To rebuild the main artwork, run these commands at the repository root. Pillow needs libraqm support to render the clock.
+The headline matches **[06 · Archivo](mv-01/fonts-compare/round-2/02-wide.png)** from the [24 layout studies](mv-01/fonts-compare/round-2/README.md). The [first eight studies](mv-01/fonts-compare/README.md) are also available. The final artwork uses Archivo for the subheading and download button as well. The obake wordmark comes from the original lockup.
+
+| Archivo setting at 1920 × 1080 | Size | Width (`wdth`) | Weight (`wght`) | Tracking |
+| --- | --- | --- | --- | --- |
+| Headline, two lines with 94 px leading | 98 px | 125 | 750 | −0.055 em |
+| Subheading | 37 px | 110 | 470 | −0.012 em |
+| Download button | 25 px | 105 | 660 | −0.012 em |
+
+The social card scales the text and line spacing to 62.5%. The README and social card omit the button and raise the text block to leave room for the first line above the menu bar. Only the clock and the terminal prompt in the menu bar use Inter. The clock uses tabular figures.
+
+Both variable fonts come from Google Fonts under the SIL Open Font License 1.1. The PNGs contain rendered lettering. The generator caches the fonts locally and checks each SHA-256 digest before use.
+
+| Source | Copyright and license |
+| --- | --- |
+| [Archivo by Omnibus-Type](https://github.com/google/fonts/blob/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/archivo/Archivo%5Bwdth%2Cwght%5D.ttf) | [Archivo OFL 1.1](https://github.com/google/fonts/blob/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/archivo/OFL.txt) |
+| [Inter by Rasmus Andersson](https://github.com/google/fonts/blob/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf) | [Inter OFL 1.1](https://github.com/google/fonts/blob/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/inter/OFL.txt) |
+
+### Regenerate MV-01
+
+From the repository root, run the following command with [uv](https://docs.astral.sh/uv/). Pillow needs libraqm support for the clock. The first run downloads the two pinned fonts to `~/.cache/obake/mv-01/` under their source revision. Pass `--cache PATH` to choose a different directory.
 
 ```sh
-curl -fL 'https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf' -o /tmp/obake-inter.ttf
-uv run --no-project --with numpy==2.5.5 --with pillow==13.0.0 python brand/generate_mv01.py /tmp/obake-inter.ttf
+PYTHONDONTWRITEBYTECODE=1 uv run --no-project --script brand/generate_mv01.py
 ```
