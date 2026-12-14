@@ -1,32 +1,93 @@
-//! 区切り幅の実機テスト用。画面上の他の項目が隠れたかどうかは推測しない。
+//! OS に渡す幅の意図と、登録に成功したショートカットだけを管理する。
 
 #![forbid(unsafe_code)]
-
-use std::time::{Duration, Instant};
-
-pub const TRIAL_DURATION: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Divider {
     #[default]
     Normal,
-    WideUntil(Instant),
+    Wide,
 }
 
 impl Divider {
-    pub fn toggle(self, now: Instant) -> Self {
+    pub fn toggle(self) -> Self {
         match self {
-            Self::Normal => Self::WideUntil(now + TRIAL_DURATION),
-            Self::WideUntil(_) => Self::Normal,
+            Self::Normal => Self::Wide,
+            Self::Wide => Self::Normal,
         }
     }
+}
 
-    /// 手動で戻してから再試行した場合、前回のタイマーで幅を戻さない。
-    pub fn on_timeout(self, now: Instant) -> Self {
-        match self {
-            Self::WideUntil(deadline) if now >= deadline => Self::Normal,
-            _ => self,
+// 左が保存・登録用の表記、右が設定画面の表示。通常キー以外は登録しない。
+pub const MODIFIERS: &[(&str, &str)] = &[
+    ("Ctrl+Alt+Cmd", "⌃ ⌥ ⌘"),
+    ("Ctrl+Cmd", "⌃ ⌘"),
+    ("Alt+Cmd", "⌥ ⌘"),
+    ("Shift+Cmd", "⇧ ⌘"),
+    ("Ctrl+Shift", "⌃ ⇧"),
+    ("Ctrl+Alt", "⌃ ⌥"),
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shortcut {
+    modifier: usize,
+    key: char,
+}
+
+impl Default for Shortcut {
+    fn default() -> Self {
+        Self {
+            modifier: 0,
+            key: 'M',
         }
+    }
+}
+
+impl Shortcut {
+    pub fn new(modifier: usize, key: char) -> Option<Self> {
+        (modifier < MODIFIERS.len() && key.is_ascii_uppercase()).then_some(Self { modifier, key })
+    }
+
+    pub fn from_saved(value: &str) -> Option<Self> {
+        let (prefix, key) = value.rsplit_once('+')?;
+        let modifier = MODIFIERS.iter().position(|(name, _)| *name == prefix)?;
+        Self::new(modifier, key.parse().ok()?)
+    }
+
+    pub fn value(self) -> String {
+        format!("{}+{}", MODIFIERS[self.modifier].0, self.key)
+    }
+
+    pub fn label(self) -> String {
+        format!("{} {}", MODIFIERS[self.modifier].1, self.key)
+    }
+
+    pub fn indices(self) -> (usize, usize) {
+        (self.modifier, self.key as usize - 'A' as usize)
+    }
+}
+
+#[derive(Default)]
+pub struct Shortcuts {
+    active: Option<Shortcut>,
+}
+
+impl Shortcuts {
+    pub fn active(&self) -> Option<Shortcut> {
+        self.active
+    }
+
+    /// 新しい登録が成功した場合だけ、解除できる古いキーを返す。
+    pub fn change<E>(
+        &mut self,
+        next: Shortcut,
+        register: impl FnOnce(Shortcut) -> Result<(), E>,
+    ) -> Result<Option<Shortcut>, E> {
+        if self.active == Some(next) {
+            return Ok(None);
+        }
+        register(next)?;
+        Ok(self.active.replace(next))
     }
 }
 
@@ -35,34 +96,51 @@ mod tests {
     use super::*;
 
     #[test]
-    fn starts_normal_and_can_be_restored_manually() {
-        let start = Instant::now();
-        let initial = Divider::default();
-        assert_eq!(initial, Divider::Normal);
-        let wide = initial.toggle(start);
-        assert_eq!(wide, Divider::WideUntil(start + TRIAL_DURATION));
-        assert_eq!(wide.toggle(start), Divider::Normal);
-        assert_eq!(Divider::Normal.on_timeout(start + TRIAL_DURATION), initial);
+    fn starts_open_and_alternates_without_a_timer() {
+        assert_eq!(Divider::default(), Divider::Normal);
+        assert_eq!(Divider::Normal.toggle(), Divider::Wide);
+        assert_eq!(Divider::Wide.toggle(), Divider::Normal);
     }
 
     #[test]
-    fn restores_at_or_after_the_deadline() {
-        let start = Instant::now();
-        let wide = Divider::Normal.toggle(start);
-        let deadline = start + TRIAL_DURATION;
-        assert_eq!(wide.on_timeout(deadline), Divider::Normal);
-        assert_eq!(
-            wide.on_timeout(deadline + Duration::from_secs(1)),
-            Divider::Normal
-        );
+    fn every_menu_choice_round_trips() {
+        assert_eq!(Shortcut::default().value(), "Ctrl+Alt+Cmd+M");
+        for modifier in 0..MODIFIERS.len() {
+            for (index, key) in ('A'..='Z').enumerate() {
+                let choice = Shortcut::new(modifier, key).unwrap();
+                assert_eq!(choice.indices(), (modifier, index));
+                assert_eq!(Shortcut::from_saved(&choice.value()), Some(choice));
+            }
+        }
     }
 
     #[test]
-    fn stale_timeout_does_not_shorten_a_second_trial() {
-        let start = Instant::now();
-        let retry = start + Duration::from_secs(1);
-        let second = Divider::Normal.toggle(start).toggle(retry).toggle(retry);
-        assert_eq!(second.on_timeout(start + TRIAL_DURATION), second);
-        assert_eq!(second.on_timeout(retry + TRIAL_DURATION), Divider::Normal);
+    fn rejects_unmodified_and_non_letter_keys_in_preferences() {
+        for value in [
+            "",
+            "M",
+            "Cmd+M",
+            "Ctrl+Alt+MediaPlayPause",
+            "Ctrl+Cmd+AA",
+            "Ctrl+Cmd+1",
+        ] {
+            assert_eq!(Shortcut::from_saved(value), None);
+        }
+        assert!(Shortcut::new(MODIFIERS.len(), 'A').is_none());
+    }
+
+    #[test]
+    fn failures_leave_the_previous_binding_intact() {
+        let mut keys = Shortcuts::default();
+        let first = Shortcut::default();
+        let other = Shortcut::new(1, 'K').unwrap();
+        assert_eq!(keys.change(first, |_| Err("busy")), Err("busy"));
+        assert_eq!(keys.active(), None);
+        assert_eq!(keys.change(first, |_| Ok::<_, ()>(())), Ok(None));
+        assert_eq!(keys.change(other, |_| Err("busy")), Err("busy"));
+        assert_eq!(keys.active(), Some(first));
+        assert_eq!(keys.change(first, |_| Err("duplicate")), Ok(None));
+        assert_eq!(keys.change(other, |_| Ok::<_, ()>(())), Ok(Some(first)));
+        assert_eq!(keys.active(), Some(other));
     }
 }

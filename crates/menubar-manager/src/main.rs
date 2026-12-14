@@ -9,6 +9,6 @@ fn main() -> Result<(), &'static str> {
 #[cfg(not(target_os = "macos"))]
 fn main() {
     eprintln!(
-        "メニューバーの実機テストは macOS 専用です。ロジックの確認には cargo test を使ってください。"
+        "menubar-manager は macOS 26 以降用です。ロジックの確認には cargo test を使ってください。"
     );
 }

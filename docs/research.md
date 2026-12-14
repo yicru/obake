@@ -1,8 +1,8 @@
 # macOS のメニューバー管理でどこまでできるか
 
-2026-12-14 調査。対象は macOS 26 Tahoe。製品の公式説明、版を固定した公開実装、Apple の仕様を区別した。実機での再現はまだ行っていない。
+2026-12-14 調査。対象は macOS 26 Tahoe。製品の公式説明、版を固定した公開実装、Apple の仕様を区別した。初期調査後に実施した [Mac 実機試験の結果](macos.md)と [B 案の設計](design.md)も参照。
 
-**最初の検証点は、区切りを広げたときの OS の挙動。** AppKit は自分の領域の幅を指定できる。他社の項目をまとめて隠し、元に戻すことまでは保証しない。この差があるため、まず利用者が手で並べた状態で試す。[MVP の選択肢](design.md)と[実機テスト](macos.md)を参照。
+**最初の検証点は、区切りを広げたときの OS の挙動。** AppKit は自分の領域の幅を指定できる。他社の項目をまとめて隠し、元に戻すことまでは保証しない。この差があるため、利用者が手で並べた状態で、対応する OS と画面ごとに試験する。
 
 ## 機能比較
 
@@ -64,7 +64,7 @@ Bartender は内部実装を公開していない。公式サポートで確認�
 
 | 機能 | 必要性と拒否時の扱い |
 | --- | --- |
-| 自分の項目・メニュー、利用者自身の ⌘ ドラッグ | この検証コードはアクセシビリティ、入力監視、画面収録を要求しない。表示設定の許可は別途確認 |
+| 自分の項目・メニュー、利用者自身の ⌘ ドラッグ | B 版はアクセシビリティ、入力監視、画面収録を要求しない。表示設定の許可は別途確認 |
 | 他アプリの AX 操作・合成入力 | [AXIsProcessTrustedWithOptions](https://developer.apple.com/documentation/applicationservices/1459186-axisprocesstrustedwithoptions) と [CGPreflightPostEventAccess](https://developer.apple.com/documentation/coregraphics/cgpreflightposteventaccess()) を用途別に確認。拒否時は自動操作を止める。キーの傍受に関わる入力監視は別枠 |
 | 他アプリの実画像・壁紙取得 | 画面収録の許可が必要になる。将来は [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-in-macos) で対象を限定し、拒否時は名前や通常のアプリアイコンに戻す。画像を保存しない。OS の収録インジケータを妨げない |
 | ログイン時起動 | 利用者の明示選択後に [register()](https://developer.apple.com/documentation/servicemanagement/smappservice/register())。承認待ちはオンとみなさない |
