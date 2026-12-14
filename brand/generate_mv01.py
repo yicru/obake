@@ -9,13 +9,12 @@ import math
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, features
 
 OUT = Path(__file__).resolve().parent / "mv-01"
 SRC_ICON_01 = OUT / "sources/icon.png"
 SRC_LOCKUP_01 = OUT / "sources/lockup.png"
 BG_RGB = np.array([8, 8, 10], dtype=np.uint8)
-FONT_SANS_BOLD = "DejaVuSans-Bold.ttf"  # clock in the original menu bar
 
 # Exact locked 01 rainbow stops (#C4A1FF -> #8BE4FF -> #9BF6D1 -> #FFC2D9)
 PALETTE_01_STOPS = np.array([0.0, 0.34, 0.68, 1.0], dtype=np.float32)
@@ -94,6 +93,14 @@ def extract_01_lockup_rgba(target_w: int) -> Image.Image:
     cw, ch = crop.size
     nh = max(1, round(ch * target_w / cw))
     return crop.resize((target_w, nh), Image.Resampling.LANCZOS)
+
+
+def menu_font(inter: Path, size: int, weight: int):
+    if not features.check("raqm"):
+        raise RuntimeError("Install Pillow with libraqm for OpenType tabular figures.")
+    face = ImageFont.truetype(str(inter), size)
+    face.set_variation_by_axes([14, weight])
+    return face
 
 
 def draw_app_icon(draw: ImageDraw.ImageDraw, kind: str, cx: int, cy: int, s: int, color):
@@ -177,20 +184,6 @@ def draw_app_icon(draw: ImageDraw.ImageDraw, kind: str, cx: int, cy: int, s: int
             outline=color,
             width=lw,
         )
-        draw.line(
-            [
-                (cx - int(r * 0.48), cy - int(r * 0.22)),
-                (cx - int(r * 0.14), cy + int(r * 0.04)),
-                (cx - int(r * 0.48), cy + int(r * 0.30)),
-            ],
-            fill=color,
-            width=lw,
-        )
-        draw.line(
-            [(cx + int(r * 0.06), cy + int(r * 0.28)), (cx + int(r * 0.48), cy + int(r * 0.28))],
-            fill=color,
-            width=lw,
-        )
     elif kind == "sliders":
         for dy, kx in [(-0.34, -0.25), (0.34, 0.25)]:
             y = int(cy + r * dy)
@@ -227,17 +220,25 @@ def draw_menubar_right_01(
     bar_cy: int,
     bar_right: int,
     icon_h: int,
+    inter: Path,
 ) -> tuple[int, int]:
     """
     Draw crisp macOS right system cluster (divider |, monochrome flat obake template icon,
     Wi-Fi, battery, 10:09). Returns (div_x, ghost_cx).
     """
     draw = ImageDraw.Draw(canvas)
-    f_clock = ImageFont.truetype(FONT_SANS_BOLD, max(14, int(icon_h * 0.88)))
-    cb = draw.textbbox((0, 0), "10:09", font=f_clock)
-    cw, ch = cb[2] - cb[0], cb[3] - cb[1]
+    clock = menu_font(inter, round(icon_h * 0.87), 560)
+    # Keep the icon cluster in the original 10:09 slot, independently of digit widths.
+    cw = int(2.8 * icon_h) - 1
     clock_x = bar_right - int(icon_h * 1.05) - cw
-    draw.text((clock_x, bar_cy - ch // 2 - cb[1]), "10:09", fill=(244, 246, 250, 255), font=f_clock)
+    draw.text(
+        (clock_x + cw // 2, bar_cy),
+        "10:09",
+        anchor="mm",
+        font=clock,
+        features=["tnum"],
+        fill=(244, 246, 250, 255),
+    )
 
     bat_cx = clock_x - int(icon_h * 1.55)
     draw_app_icon(draw, "battery", bat_cx, bar_cy, int(icon_h * 0.92), (244, 246, 250, 255))
@@ -286,6 +287,7 @@ def composite_dissolving_bar_icons(
     div_x: int,
     bar_cy: int,
     icon_h: int,
+    inter: Path,
 ):
     """Draw 6 menu bar icons left of `|` progressively dissolving into 01-rainbow dots."""
     W, H = canvas.size
@@ -308,7 +310,11 @@ def composite_dissolving_bar_icons(
         pcol = rainbow01_scalar(t_hue)
 
         if strength >= 0.82:
-            draw_app_icon(draw, kind, icx, bar_cy, icon_h, (240, 242, 248, int(235 * strength)))
+            color = (240, 242, 248, int(235 * strength))
+            draw_app_icon(draw, kind, icx, bar_cy, icon_h, color)
+            if kind == "terminal":
+                prompt = menu_font(inter, round(icon_h * 0.48), 680)
+                draw.text((icx, bar_cy - 1), ">_", anchor="mm", fill=color, font=prompt)
             continue
 
         box = int(icon_h * 2.1)
@@ -340,7 +346,7 @@ def composite_dissolving_bar_icons(
     return Image.alpha_composite(canvas, layer)
 
 
-def render_mv01_halftone_wave(W: int, H: int) -> Image.Image:
+def render_mv01_halftone_wave(W: int, H: int, inter: Path) -> Image.Image:
     sx = W / 1920.0
     sy = H / 1080.0
     pitch = 16.0 * sx
@@ -397,8 +403,8 @@ def render_mv01_halftone_wave(W: int, H: int) -> Image.Image:
 
     canvas = draw_translucent_bar_faded_left(canvas, bar_left, bar_right, bar_cy, bar_h, int(340 * sx))
     icon_h = max(22, int(38 * sy))
-    div_x, _ = draw_menubar_right_01(canvas, bar_cy, bar_right, icon_h)
-    canvas = composite_dissolving_bar_icons(canvas, div_x, bar_cy, icon_h)
+    div_x, _ = draw_menubar_right_01(canvas, bar_cy, bar_right, icon_h, inter)
+    canvas = composite_dissolving_bar_icons(canvas, div_x, bar_cy, icon_h, inter)
 
     hero_ghost = extract_01_ghost_rgba(int(236 * sy))
     hgw, hgh = hero_ghost.size
@@ -407,21 +413,32 @@ def render_mv01_halftone_wave(W: int, H: int) -> Image.Image:
     return canvas.convert("RGB")
 
 
-def add_copy(canvas: Image.Image, inter_path: Path, *, download: bool = False):
-    """Keep the download button off the social card and repository preview."""
+def place_lockup(canvas: Image.Image, *, download: bool):
+    """Share the supplied wordmark and exact layout with the type studies."""
     im = canvas.convert("RGBA")
     draw = ImageDraw.Draw(im)
     scale = im.width / 1920
+
+    x = round(104 * scale)
+    top = (im.height - round((500 if download else 381) * scale)) // 2
+    logo = extract_01_lockup_rgba(round(300 * scale))
+    im.alpha_composite(logo, (x, top))
+    if download:
+        y = top + 449
+        draw.rounded_rectangle((x, y, x + 318, y + 68), radius=34, fill="white")
+    return im, x, top, scale
+
+
+def add_copy(canvas: Image.Image, inter_path: Path, *, download: bool = False):
+    """Keep the download button off the social card and repository preview."""
+    im, x, top, scale = place_lockup(canvas, download=download)
+    draw = ImageDraw.Draw(im)
 
     def font(size, weight):
         face = ImageFont.truetype(str(inter_path), round(size * scale))
         face.set_variation_by_axes([min(32, max(14, face.size)), weight])
         return face
 
-    x = round(104 * scale)
-    top = (im.height - round((500 if download else 381) * scale)) // 2
-    logo = extract_01_lockup_rgba(round(300 * scale))
-    im.alpha_composite(logo, (x, top))
     for i, line in enumerate(("Hide menu", "bar icons.")):
         draw.text(
             (x, top + round((144 + i * 98) * scale)), line, font=font(96, 700), fill="white", anchor="lt"
@@ -435,7 +452,6 @@ def add_copy(canvas: Image.Image, inter_path: Path, *, download: bool = False):
     )
     if download:
         y = top + 449
-        draw.rounded_rectangle((x, y, x + 318, y + 68), radius=34, fill="white")
         draw.text((x + 159, y + 33), "Download for macOS", font=font(25, 650), fill="#08080A", anchor="mm")
     return im.convert("RGB")
 
@@ -444,9 +460,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inter", type=Path, help="Inter variable font (opsz, wght)")
     args = parser.parse_args()
-    hero = render_mv01_halftone_wave(1920, 1080)
+    hero = render_mv01_halftone_wave(1920, 1080, args.inter)
     hero.save(OUT / "hero-1920x1080.png", optimize=True)
     add_copy(hero, args.inter).save(OUT / "readme-1920x1080.png", optimize=True)
     add_copy(hero, args.inter, download=True).save(OUT / "hero-1920x1080-copy.png", optimize=True)
-    card = render_mv01_halftone_wave(1200, 630)
+    card = render_mv01_halftone_wave(1200, 630, args.inter)
     add_copy(card, args.inter).save(OUT / "ogp-1200x630.png", optimize=True)

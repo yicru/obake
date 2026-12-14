@@ -45,9 +45,11 @@ The [generator](generate_mv01.py) adapts MV-01 from `78bbb3f` in `docs/brand-mv-
 - [Landing page mockup](mv-01/hero-1920x1080-copy.png) shows the proposed “Download for macOS” button. The preview currently builds from source.
 - [Social card](mv-01/ogp-1200x630.png) uses a separate 1200 × 630 layout.
 
-The English text uses Inter. The small menu bar clock uses DejaVu Sans Bold, available in the `fonts-dejavu-core` package on Ubuntu. With that font installed, run these commands at the repository root.
+[Compare eight headline families](mv-01/fonts-compare/README.md) on the same hero and social card, with links to the fonts and their licenses. The current artwork keeps Inter for the English copy. The clock uses Inter with tabular figures, and the terminal prompt also uses Inter.
+
+To rebuild the main artwork, run these commands at the repository root. Pillow needs libraqm support to render the clock.
 
 ```sh
-curl -fL 'https://raw.githubusercontent.com/google/fonts/e1d6480102fed30739fead0faee463101f892c8f/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf' -o /tmp/obake-inter.ttf
+curl -fL 'https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf' -o /tmp/obake-inter.ttf
 uv run --no-project --with numpy==2.5.5 --with pillow==13.0.0 python brand/generate_mv01.py /tmp/obake-inter.ttf
 ```
