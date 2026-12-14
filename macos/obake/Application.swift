@@ -168,18 +168,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         if window.isMiniaturized { window.deminiaturize(nil) }
         settings?.showWindow(nil)
+        NSApp.activate()
 
-        // An accessory app can still be launching or tracking the status menu.
-        // Request activation once AppKit has ordered the window and returned to
-        // the event loop. Never bring back a window the user just dismissed.
+        // On macOS 26 a cooperative request from an accessory app can leave
+        // Finder active. Retry only for this presentation, after launch/menu
+        // tracking, and never for a dismissed or minimized window.
         DispatchQueue.main.async { [weak window] in
             guard let window, window.isVisible, !window.isMiniaturized else { return }
-            NSApp.activate()
+            if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
             window.makeKeyAndOrderFront(nil)
-            if !NSApp.isActive {
-                NSRunningApplication.current.activate(options: [.activateAllWindows])
-                window.orderFrontRegardless()
-            }
+            if !NSApp.isActive { window.orderFrontRegardless() }
         }
     }
 
