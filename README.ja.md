@@ -44,3 +44,7 @@ CLT での初回試験時に Swift Testing と SwiftSyntax をダウンロード
 - 比較用に [Xcode プロジェクト](macos/obake.xcodeproj) と共有 Scheme `obake` も残しています。
 - [MenuBarCore](Sources/MenuBarCore) は外部依存のない Swift Package です。Linux でも Swift 6.0 以降の `swift test` で確認できます。
 - [旧 Rust 版](crates) は比較用に残しています。比較元は `de87550`。テストは `cargo test --workspace --locked`、旧版のビルドと実測は[旧試験記録](docs/legacy-rust.md)を参照してください。
+
+## ライセンス
+
+obake には [MIT ライセンス](LICENSE) を適用しています。

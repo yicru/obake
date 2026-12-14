@@ -351,18 +351,21 @@ def composite_dissolving_bar_icons(
     return Image.alpha_composite(canvas, layer)
 
 
-def render_mv01_halftone_wave(W: int, H: int, inter: Path) -> Image.Image:
+def render_mv01_halftone_wave(
+    W: int, H: int, inter: Path, *, light: bool = False, ghost: Image.Image | None = None
+) -> Image.Image:
     sx = W / 1920.0
     sy = H / 1080.0
     pitch = 16.0 * sx
 
     bar_cy = int(H * 0.56)
     bar_h = int(82 * sy)
-    bar_left = int(W * 0.34)
+    bar_left = int(W * (0.405 if light else 0.34))
     bar_right = int(W * 0.945)
 
     ghost_x = W * 0.745
     ghost_y = bar_cy - int(165 * sy)
+    background = np.array([246, 247, 252] if light else BG_RGB, dtype=np.float32)
 
     # Work in strips so only the final image needs a full-size buffer.
     canvas = Image.new("RGBA", (W, H))
@@ -401,9 +404,13 @@ def render_mv01_halftone_wave(W: int, H: int, inter: Path) -> Image.Image:
 
         # Sweep across all four stops of the 01 palette.
         t_hue = (cx_dot - W * 0.44) / (W * 0.42) * 0.72 + (cy_dot - H * 0.24) / (H * 0.56) * 0.36
-        col = rainbow01_field(t_hue) * np.clip(0.42 + 0.64 * amp, 0.38, 1.0)[..., None]
-
-        out = BG_RGB.astype(np.float32)[None, None, :] * (1.0 - alpha[..., None]) + col * alpha[..., None]
+        col = rainbow01_field(t_hue)
+        if light:
+            # Build density with more ink on pale paper, more light on dark paper.
+            col = 255 - (255 - col) * (1 + amp[..., None])
+        else:
+            col *= np.clip(0.42 + 0.64 * amp, 0.38, 1.0)[..., None]
+        out = background * (1.0 - alpha[..., None]) + col * alpha[..., None]
         canvas.paste(Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)), (0, start))
 
     canvas = draw_translucent_bar_faded_left(canvas, bar_left, bar_right, bar_cy, bar_h, int(340 * sx))
@@ -411,7 +418,7 @@ def render_mv01_halftone_wave(W: int, H: int, inter: Path) -> Image.Image:
     div_x, _ = draw_menubar_right_01(canvas, bar_cy, bar_right, icon_h, inter)
     canvas = composite_dissolving_bar_icons(canvas, div_x, bar_cy, icon_h, inter)
 
-    hero_ghost = extract_01_ghost_rgba(int(236 * sy))
+    hero_ghost = ghost if ghost is not None else extract_01_ghost_rgba(int(236 * sy))
     hgw, hgh = hero_ghost.size
     canvas.alpha_composite(hero_ghost, (int(ghost_x - hgw // 2), int(ghost_y - hgh // 2)))
 

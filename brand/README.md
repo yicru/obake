@@ -41,7 +41,8 @@ The [generator](generate_mv01.py) adapts MV-01 from `78bbb3f` in `docs/brand-mv-
 | sRGB | `#C4A1FF` | `#8BE4FF` | `#9BF6D1` | `#FFC2D9` |
 
 - [Clean hero](mv-01/hero-1920x1080.png) leaves space for live text.
-- [README hero](mv-01/readme-1920x1080.png) includes the English headline and subheading.
+- [Original 16:9 hero](mv-01/readme-1920x1080.png) appears in the Japanese README.
+- [English README artwork](mv-01/readme) includes a shorter hero for each theme and an illustrated menu bar demo.
 - [Landing page mockup](mv-01/hero-1920x1080-copy.png) shows the proposed “Download for macOS” button. The preview currently builds from source.
 - [Social card](mv-01/ogp-1200x630.png) uses a separate 1200 × 630 layout.
 
@@ -55,7 +56,7 @@ The headline matches **[06 · Archivo](mv-01/fonts-compare/round-2/02-wide.png)*
 | Subheading | 37 px | 110 | 470 | −0.012 em |
 | Download button | 25 px | 105 | 660 | −0.012 em |
 
-The social card scales the text and line spacing to 62.5%. The README and social card omit the button and raise the text block to leave room for the first line above the menu bar. Only the clock and the terminal prompt in the menu bar use Inter. The clock uses tabular figures.
+The social card scales the text and line spacing to 62.5%. The original 16:9 README hero and social card omit the button and raise the text block to leave room for the first line above the menu bar. In those layouts only the clock and the terminal prompt use Inter. The clock uses tabular figures.
 
 Both variable fonts come from Google Fonts under the SIL Open Font License 1.1. The PNGs contain rendered lettering. The generator caches the fonts locally and checks each SHA-256 digest before use.
 
@@ -71,3 +72,15 @@ From the repository root, run the following command with [uv](https://docs.astra
 ```sh
 PYTHONDONTWRITEBYTECODE=1 uv run --no-project --script brand/generate_mv01.py
 ```
+
+### English README
+
+With Cairo installed, run this command from the repository root. It uses the same font cache, accepts the same `--cache PATH` option and writes only to [mv-01/readme](mv-01/readme).
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 uv run --no-project --script brand/generate_readme.py
+```
+
+The [README generator](generate_readme.py) crops the MV-01 wave to 1920 × 720. Both themes use the original [lockup](lockup.svg) and [mark](mark.svg) with a flat lavender shadow. The headline uses Archivo at 112 px, width 125, weight 750 and −0.055 em tracking. The supporting line, badges and menu bar use Inter. The CI badge links to the workflow and shows no live status.
+
+The [animation](mv-01/readme/toggle.gif) illustrates two clicks using the [solid](menubar-normal.svg) and [outlined](menubar-folded.svg) menu bar templates. The README requests a [still frame](mv-01/readme/toggle.png) when the reader prefers reduced motion.

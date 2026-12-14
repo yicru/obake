@@ -79,4 +79,4 @@ Bartender は内部実装を公開していない。公式サポートで確認�
 
 [Ice 0.11.12 の LICENSE](https://github.com/jordanbaird/Ice/blob/0.11.12/LICENSE#L634-L640) と [Thaw 2.1.0 の LICENSE](https://github.com/thaw-app/Thaw/blob/2.1.0/LICENSE#L634-L641) は GNU GPL v3。各末尾のプログラム名入りの告知は v3 またはそれ以降を選択可能としている。派生物を配布する場合は GPL のライセンス表示や対応するソースの提供等を検討する必要がある。Bartender は商用製品で公式の説明のみ参照した。
 
-このリポジトリには各製品のコード・画像・アイコンを取り込まず、製品名は比較のためだけに使った。自作部分の配布ライセンスは未決定。Rust 依存の出典は[設計](design.md)を参照。
+このリポジトリには各製品のコード・画像・アイコンを取り込まず、製品名は比較のためだけに使った。obake の自作部分には [MIT ライセンス](../LICENSE) を適用する。Rust 依存の出典は[設計](design.md)を参照。
