@@ -1,6 +1,6 @@
 # Using obake
 
-[Build and launch the preview](../README.md#try-the-preview) on an Apple silicon Mac running macOS 26. Look for the ghost in the menu bar. obake has no Dock icon.
+[Build and launch the preview](../README.md#install) on an Apple silicon Mac running macOS 26. Look for the ghost in the menu bar. obake has no Dock icon.
 
 ## Put the divider in place
 

@@ -1,16 +1,62 @@
-# obake
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/mv-01/readme/lockup-dark.png">
+    <img width="218" src="brand/mv-01/readme/lockup-light.png" alt="obake">
+  </picture>
+</h1>
 
-[日本語](README.ja.md)
+<p align="center"><strong>A little ghost that tidies up your Mac’s menu bar.</strong></p>
 
-**Hide menu bar icons. Bring them back with a click.** Drag the icons you use less often to the left of a divider. Click the ghost to tuck them away, then click again to show them.
+<p align="center">
+  <a href="#install"><img height="22" src="brand/mv-01/readme/macos.png" alt="macOS 26"></a>
+  <a href="scripts/build-app-clt.sh"><img height="22" src="brand/mv-01/readme/arm64.png" alt="Apple silicon"></a>
+  <a href="Package.swift"><img height="22" src="brand/mv-01/readme/swift.png" alt="Swift"></a>
+  <a href="https://github.com/yicru/obake/actions/workflows/ci.yml"><img height="22" src="brand/mv-01/readme/ci.png" alt="CI workflow"></a>
+</p>
 
-![obake and a wave of colorful dots flowing from a Mac menu bar](brand/mv-01/readme-1920x1080.png)
+<p align="center">
+  <a href="#install"><strong>Build on Mac</strong></a> ·
+  <a href="#how-it-works">Demo</a> ·
+  <a href="docs/guide.md">Guide</a> ·
+  <a href="README.ja.md">日本語</a>
+</p>
 
-obake runs on Apple silicon Macs with macOS 26. It changes the width of its own divider and leaves the arrangement up to you. It needs no Accessibility, Screen Recording, or Input Monitoring access. The app follows your Mac’s language settings and supports English and Japanese.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/mv-01/readme/hero-dark.png">
+  <img width="100%" src="brand/mv-01/readme/hero-light.png" alt="Hide menu bar icons. Bring them back with a click. A wave of colored dots flows from the icons to the obake ghost.">
+</picture>
 
-## Try the preview
+## Features
 
-Install Apple’s Command Line Tools 26.5 or later with `xcode-select --install` if needed. You can build with the standalone tools. Quit other menu bar managers, including the [legacy Rust version](crates), then run these commands from the repository root.
+<img src="brand/mv-01/readme/ghost.png" width="24" align="absmiddle" alt="Ghost"> &nbsp; **One click.** Hide the icons you rarely use and keep your favorites in sight.
+
+<img src="brand/mv-01/readme/keys.png" width="24" align="absmiddle" alt="Keyboard"> &nbsp; **Your shortcut.** Bring icons back from any app with a key combination you choose.
+
+<img src="brand/mv-01/readme/display.png" width="24" align="absmiddle" alt="Display"> &nbsp; **Automatic reset.** The divider resets when you connect or disconnect a display.
+
+<img src="brand/mv-01/readme/globe.png" width="24" align="absmiddle" alt="Globe"> &nbsp; **English and Japanese.** The app follows your Mac’s language settings.
+
+## How it works
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="brand/mv-01/readme/toggle.png">
+  <img width="100%" src="brand/mv-01/readme/toggle.gif" alt="Clicking the solid ghost hides six icons to the left of the divider. Clicking the outlined ghost brings them back. Wi-Fi, battery and the clock stay in place.">
+</picture>
+<p align="center"><em>Illustrated demo · The ghost becomes an outline when the icons are hidden.</em></p>
+
+1. **Arrange.** Hold <kbd>⌘</kbd> and drag a movable icon to the left of the vertical divider. Keep the ghost and your everyday icons on the right.
+2. **Try it.** In the welcome window, click **Try It**. obake widens its own divider, pushing the icons on the left out of view.
+3. **Bring them back.** Click **Show All and Finish**. From now on, click the ghost to toggle the group. There’s no timer.
+
+Right-click or Control-click the ghost to open its menu. Choose **How to Arrange…** to repeat the walkthrough.
+
+## Install
+
+Build this preview on an **Apple silicon Mac running macOS 26**. Apple’s **Command Line Tools 26.5 or later** are enough. Run `xcode-select --install` if you don’t have them.
+
+1. Quit other menu bar managers, including the [Rust preview](docs/guide.md#coming-from-the-rust-preview).
+2. [Download the source ZIP](https://github.com/yicru/obake/archive/refs/heads/main.zip) and unzip it, or clone this repository.
+3. Open Terminal in the project folder and run the following commands.
 
 ```sh
 swift test
@@ -18,26 +64,70 @@ swift test
 open build/obake.app
 ```
 
-The first test run with the standalone tools downloads Swift Testing and SwiftSyntax. The [build script](scripts/build-app-clt.sh) creates an ad hoc signed arm64 release build and checks the icons and both translations. There’s no notarized download yet.
+The first test run with the standalone tools downloads Swift Testing and SwiftSyntax. The [build script](scripts/build-app-clt.sh) creates an ad hoc signed arm64 app and [checks its signature, icons and translations](scripts/verify-app.sh). Look for the ghost in the menu bar. obake has no Dock icon.
 
-1. **Arrange.** Hold ⌘ and drag one movable icon to the left of the vertical divider. Keep the ghost on the right, alongside the icons you want to see all the time.
-2. **Try it.** Click **Try It** in the setup window. The ghost changes from solid to an outline. Check which icons disappeared.
-3. **Bring them back.** Click **Show All and Finish**. From now on, click the ghost or press **⌃⌥⌘M** (Control + Option + Command + M) to toggle the icons.
+## Shortcuts
 
-Right-click or Control-click the ghost for **Show All**, **Settings…**, **How to Arrange…**, **Can’t See the Icon?**, and **Quit obake**. Choose **How to Arrange…** to repeat the setup.
+| Action | Shortcut | Where |
+| --- | --- | --- |
+| Toggle icons | <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>M</kbd> | Global default |
+| End the trial | <kbd>Esc</kbd> | Welcome window |
+| Open Settings | <kbd>⌘</kbd> <kbd>,</kbd> | obake window |
+| Close the window | <kbd>⌘</kbd> <kbd>W</kbd> | obake window |
+| Quit obake | <kbd>⌘</kbd> <kbd>Q</kbd> | obake window |
 
-## Can’t see the ghost?
+To change **Control + Option + Command + M**, right-click the ghost, choose **Settings…**, select modifiers and a letter, then click **Apply**. Letters follow the physical key positions on a US keyboard.
 
-**Reopen the same obake.app in Finder.** This resets the divider and opens Settings. From there you can also quit obake.
+## Privacy
 
-If the menu bar is still crowded, switch to Finder, choose **More Space** in Displays, or try an external display. Hold ⌘ and drag the divider and ghost farther right. Icons may still sit behind the camera housing if they don’t fit at the normal divider width.
+obake needs **no Accessibility, Screen Recording or Input Monitoring access**. It [resizes its own divider](macos/obake/Application.swift) and [registers your shortcut with macOS](macos/obake/HotKeys.swift). It never needs to capture the menu bar or read what you type.
 
-See the [user guide](docs/guide.md) for keyboard shortcuts, login items, and migration from the Rust version.
+The app saves your shortcut and whether you’ve seen the welcome window in local preferences. AppKit remembers the positions of the ghost and divider.
+
+## FAQ & troubleshooting
+
+<details>
+<summary><strong>Where did the ghost go?</strong></summary>
+
+Reopen the same copy of **obake.app** in Finder. This restores the normal divider width and opens Settings. If the ghost is visible, right-click it and choose **Show All**.
+
+</details>
+
+<details>
+<summary><strong>Why are some icons still missing after Show All?</strong></summary>
+
+The normal menu bar can still run out of space behind the camera housing. Switch to Finder for shorter menus, choose **More Space** in Displays or try an external display. Then ⌘-drag the divider and ghost farther right. Some system icons stay in fixed positions.
+
+</details>
+
+<details>
+<summary><strong>Can obake open at login?</strong></summary>
+
+Quit obake, move **obake.app** to Applications and launch it from there. Turn on **Open at Login** in **Settings…**. macOS may [ask for approval](docs/guide.md#open-at-login). Login items may be unavailable with an ad hoc signature.
+
+</details>
+
+<details>
+<summary><strong>Why did another app’s shortcut stop working?</strong></summary>
+
+macOS can register the same shortcut without warning you about a conflict. [Choose another combination](docs/guide.md#change-the-keyboard-shortcut) and test both apps. If registration fails, obake keeps the previous shortcut.
+
+</details>
+
+## Roadmap
+
+- [ ] Sign with Developer ID and notarize a downloadable build.
+- [ ] Verify login item approval, relaunch and removal on a Mac.
+- [ ] Check crowded menu bars, display changes and recovery with the [Mac test plan](docs/macos.md) (Japanese).
 
 ## Development
 
-- [MenuBarCore](Sources/MenuBarCore) contains the shared Swift code. Run `swift test` on Linux with Swift 6 or later for the eight core tests. macOS adds a ninth test covering 156 physical key combinations.
-- The [SwiftUI and AppKit app](macos/obake) shares its sources and [artwork](brand/README.md) with the [Xcode project](macos/obake.xcodeproj). CI exercises both build paths. The image above is an illustration. On-device checks for the Swift UI and login behavior are pending.
-- The hero uses [Archivo](https://fonts.google.com/specimen/Archivo) from Google Fonts under the [SIL Open Font License 1.1](https://github.com/google/fonts/blob/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/archivo/OFL.txt). See the [type settings and font sources](brand/README.md#typography).
-- The [Mac test plan](docs/macos.md), [design notes](docs/design.md), and [research](docs/research.md) are in Japanese.
-- The [legacy Rust implementation](crates) remains available for comparison with commit `de87550`. Run `cargo test --workspace --locked` or read the [original Mac test results](docs/legacy-rust.md) in Japanese.
+The standalone build and the [Xcode project](macos/obake.xcodeproj) use the same [SwiftUI and AppKit sources](macos/obake) and [Swift core](Sources/MenuBarCore). Run `swift test` with Swift 6 or later on Linux for the eight core tests. macOS adds a test covering 156 shortcut combinations. [CI](.github/workflows/ci.yml) also checks both Mac build paths and the [legacy Rust implementation](crates).
+
+[Design notes](docs/design.md) · [Research](docs/research.md) · [Rust test results](docs/legacy-rust.md) (Japanese)
+
+## Credits & license
+
+The name *obake* (おばけ) means “ghost” in Japanese. The [artwork](brand/README.md) pairs Archivo by Omnibus-Type with Inter by Rasmus Andersson. Both fonts use the [SIL Open Font License 1.1](brand/README.md#typography).
+
+This repository does not specify a license for the app.
