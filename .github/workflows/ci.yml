@@ -62,7 +62,8 @@ jobs:
         shell: bash
         run: |
           swift test 2>&1 | tee "$RUNNER_TEMP/swift-test.log"
-          grep -E 'Test run with [1-9][0-9]* tests in [1-9][0-9]* suites passed' "$RUNNER_TEMP/swift-test.log"
+          grep -Fq 'Suite MenuBarCoreTests passed' "$RUNNER_TEMP/swift-test.log"
+          grep -Fq 'Suite HotKeyTests passed' "$RUNNER_TEMP/swift-test.log"
       - run: ./scripts/build-app-clt.sh
 
   macos:

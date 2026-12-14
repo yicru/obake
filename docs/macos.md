@@ -22,9 +22,9 @@ swift test
 open build/obake.app
 ```
 
-- `swift test` の末尾で Swift Testing の 9 件（状態管理 8 件と 156 通りの物理キー割り当て 1 件）の成功を確認する。
-- [ビルドスクリプト](../scripts/build-app-clt.sh) は `swift build -c release --arch arm64` で実行ファイルを作成する。同じ画像原稿から `iconutil` で AppIcon.icns を作り、テンプレート PNG 2 種の 1x・2x、日本語の Localizable.strings、Info.plist を同梱する。Asset Catalog のコンパイルは不要。
-- [共通検証](../scripts/verify-app.sh) で Bundle ID、名前、常駐・単一起動、arm64、アドホック署名、18 pt の画像 2 種と日本語の読み込みを検査する。署名のログは `Signature=adhoc`。Developer ID 署名や公証は行わない。
+- CLT 26.5 では初回に Swift Testing と SwiftSyntax を取得する。コンパイルだけで終了していないか、`swift test` の末尾で Swift Testing の 9 件（状態管理 8 件と 156 通りの物理キー割り当て 1 件）の成功を確認する。
+- [ビルドスクリプト](../scripts/build-app-clt.sh) は `swift build -c release --arch arm64` で実行ファイルを作成する。同じ画像原稿から `iconutil` で AppIcon.icns を作り、テンプレート PNG 2 種の 1x・2x、英語と日本語の Localizable.strings、Info.plist を同梱する。Asset Catalog のコンパイルは不要。
+- [共通検証](../scripts/verify-app.sh) で Bundle ID、名前、常駐・単一起動、arm64、アドホック署名、18 pt の画像 2 種、既定言語 en、英語と日本語のキーと書式の一致を検査する。署名のログは `Signature=adhoc`。Developer ID 署名や公証は行わない。
 - ログイン試験では事前に終了し、Finder で既存アプリを上書きせずに「アプリケーション」に配置する。以降は同じ場所の .app を使う。
 
 報告に添える環境情報は以下で確認する。
@@ -62,6 +62,7 @@ swift --version
 
 ## 4. Swift 版で追加した画面と印
 
+- **表示言語**　英語環境では「Show All → Settings… → How to Arrange… → Can’t See the Icon? → Quit obake」、日本語環境では下記を確認。英語が既定。必要なら終了後に `open build/obake.app --args -AppleLanguages '(en)'` と `open build/obake.app --args -AppleLanguages '(ja)'` を別々に実行し、案内・設定・復旧・ツールチップ・エラーで翻訳キーの露出や文字切れを確認する。
 - **案内**　「あとで」と再開、配置図、許可不要の説明、キーの読みを確認する。「切り替えを試す」後は案内が残り、左側の変化を利用者に尋ねる。「通常幅に戻して完了」、閉じる、Esc、最小化、ほかのアプリに切り替える、「変わらないとき」、ヘルプの各経路で戻す。試行中に印やキーで戻ったら「通常幅に戻りました」と表示され、完了で再度広がらない。
 - **メニュー**　「通常幅に戻す → 設定… → 並べ方を見る… → アイコンが見えないとき… → 終了」の 5 項目。更新行なし。設定・案内・ヘルプは同じウインドウで開き、いずれも通常幅に戻す。ウインドウを前面にして ⌘, で設定、⌘W で閉じる、⌘Q で終了を試す。別のアプリのショートカットを妨げないことも確認する。
 - **設定**　修飾キー 6 組と英字 26 個、選択と使用中の区別、初期値に戻す → 適用、競合の注意書き、ログイン状態、常設の復旧・終了を確認する。旧キー解放だけ失敗した場合は新キーと再起動案内を確認する。再現できない失敗は未試験とする。
@@ -75,7 +76,7 @@ swift --version
 
 | ジョブ | 実行内容 |
 | --- | --- |
-| `macos-clt` | macOS 26 ARM64。開発ツールのパスを CLT に固定し、`swift test` と第 2 節のスクリプトを実行 |
+| `macos-clt` | macOS 26 ARM64。開発ツールのパスを CLT に固定し、`swift test` でスイートの実行結果を必須とし、第 2 節のスクリプトで署名とリソースを検証 |
 | `macos` | Xcode の比較用。共有 Scheme `obake` で [test-macos.sh](../scripts/test-macos.sh) が Debug ビルド・Swift Testing・アプリ検証を実行 |
 | `swift-linux` | Swift 6.2.3 の `swift test` で共通 8 件を実行 |
 | `linux` | 旧 Rust 版の整形・check・テスト・Clippy |

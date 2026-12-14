@@ -28,14 +28,14 @@
 
 ## Swift 版の構成
 
-[Swift Package](../Package.swift) は共通の状態管理に加え、macOS ではアプリと物理キーのテストもビルドする。[CLT 版](../scripts/build-app-clt.sh) と [Xcode 版](../macos/obake.xcodeproj) は Swift ソースと画像、日本語メニューを共有する。CLT 版は PNG と .icns を直接同梱し、Xcode 版は Asset Catalog を使う。常駐起動直後や Finder の再オープンでは SwiftUI の環境値を持つビューがないため、AppKit のデリゲートが NSWindowController と NSHostingController を保持し、ひとつの SwiftUI 設定画面を前面に出す。
+[Swift Package](../Package.swift) は共通の状態管理に加え、macOS ではアプリと物理キーのテストもビルドする。[CLT 版](../scripts/build-app-clt.sh) と [Xcode 版](../macos/obake.xcodeproj) は Swift ソースと画像、英語と日本語の文言を共有する。CLT 版は PNG と .icns を直接同梱し、Xcode 版は Asset Catalog を使う。常駐起動直後や Finder の再オープンでは SwiftUI の環境値を持つビューがないため、AppKit のデリゲートが NSWindowController と NSHostingController を保持し、ひとつの SwiftUI 設定画面を前面に出す。
 
 | 場所 | 責務 |
 | --- | --- |
 | [Session](../Sources/MenuBarCore/Session.swift) | 区切り幅と案内・設定・復旧の遷移。初回の試行中だけ、閉じる、最小化、非アクティブ化でも戻す |
 | [Shortcut](../Sources/MenuBarCore/Shortcut.swift) | 保存形式、登録の確定、現行 ID と押下・解放の照合 |
 | [Application](../macos/obake/Application.swift) | AppKit のメインスレッドで 2 個の NSStatusItem、NSMenu、ウインドウ、復旧経路を管理 |
-| [SettingsView](../macos/obake/SettingsView.swift) | SwiftUI の配置図、試行、1 枚の設定、復旧。文言は日本語を開発言語とし、SwiftUI のローカライズキーと `String(localized:)` から英語カタログを追加可能 |
+| [SettingsView](../macos/obake/SettingsView.swift) | SwiftUI の配置図、試行、1 枚の設定、復旧。開発言語は英語。SwiftUI と `String(localized:)` が同じキーで [英語・日本語](../macos/obake/Resources)を参照 |
 | [HotKeys](../macos/obake/HotKeys.swift) | Carbon の公開 API で通常キーだけを登録。旧キー解放の失敗は再起動を案内 |
 | [Preferences](../macos/obake/Preferences.swift) | UserDefaults と SMAppService。登録済みのキーと選択候補を区別 |
 
