@@ -1,6 +1,6 @@
 # obake の Mac 実機試験
 
-対象は Apple Silicon、macOS 26.x、Xcode 26、共有 Scheme `obake`。**Swift 版は全項目が実機未確認**。旧 Rust 版の結果は[別表](legacy-rust.md)に残した。主に比較するのは初回起動、キーの重複、ログイン、画面構成変更と復帰。
+対象は Apple Silicon、macOS 26.x、Command Line Tools（CLT）26.5 以降。Xcode 本体は不要。**Swift 版は全項目が実機未確認**。旧 Rust 版の結果は[別表](legacy-rust.md)に残した。主に比較するのは初回起動、キーの重複、ログイン、画面構成変更と復帰。
 
 ## 1. 比較条件をそろえる
 
@@ -9,31 +9,40 @@
 - 移行試験は別のテスト環境で比較元 `de87550` を[旧手順](legacy-rust.md)どおりにビルドする。以前の結果には起動判定を手元で直したものが含まれる。修正済みコミットで再確認し、別のキーを保存、並びを控えてから終了する。Swift 版に切り替え、案内の既読、使用中のキー、縦線と印の配置を確認する。
 - Mac の再起動、ログアウト、ログイン項目や画面設定の変更は専用環境か調整済みの時間に限る。変更前の状態を控えて最後に戻す。
 
-## 2. ビルドと起動
+## 2. CLT でビルドして起動する
 
-リポジトリのルートで実行。コマンドラインツール単体ではなく macOS 26 SDK を含む Xcode 本体を選ぶ。
+初回だけ、CLT がなければ `xcode-select --install` で導入する。試験用 Mac の想定は macOS SDK 26.5、Swift 6.3.3。既に CLT を選択していれば開発環境の変更は不要。Xcode と併用する場合は、このターミナルだけで `export DEVELOPER_DIR=/Library/Developer/CommandLineTools` を実行すると CLT を選べる。
+
+PR #2 の作業ブランチ `yicru/obake-swift` で、リポジトリのルートから実行する。前回の obake.app は先に終了し、各コマンドが成功してから次に進む。
+
+```sh
+git pull --ff-only
+swift test
+./scripts/build-app-clt.sh
+open build/obake.app
+```
+
+- `swift test` の末尾で Swift Testing の 9 件（状態管理 8 件と 156 通りの物理キー割り当て 1 件）の成功を確認する。
+- [ビルドスクリプト](../scripts/build-app-clt.sh) は `swift build -c release --arch arm64` で実行ファイルを作成する。同じ画像原稿から `iconutil` で AppIcon.icns を作り、テンプレート PNG 2 種の 1x・2x、日本語の Localizable.strings、Info.plist を同梱する。Asset Catalog のコンパイルは不要。
+- [共通検証](../scripts/verify-app.sh) で Bundle ID、名前、常駐・単一起動、arm64、アドホック署名、18 pt の画像 2 種と日本語の読み込みを検査する。署名のログは `Signature=adhoc`。Developer ID 署名や公証は行わない。
+- ログイン試験では事前に終了し、Finder で既存アプリを上書きせずに「アプリケーション」に配置する。以降は同じ場所の .app を使う。
+
+報告に添える環境情報は以下で確認する。
 
 ```sh
 git rev-parse HEAD
 sw_vers
 uname -m
-xcode-select -p
-xcodebuild -version
+xcrun --find swift
 xcrun --sdk macosx --show-sdk-version
 swift --version
-swift test
-./scripts/test-macos.sh
-app="$PWD/DerivedData/Build/Products/Debug/obake.app"
-open "$app"
 ```
 
-[検証スクリプト](../scripts/test-macos.sh)で `xcodebuild build test`、Info.plist、arm64、アセット、アドホック署名を確認する。検証用のローカルビルドで、Developer ID、公証は含まない。ログイン試験では事前に終了し、Finder で既存のアプリを上書きせずに「アプリケーション」に配置して、以降は同じ場所の .app を使う。
-
-**復旧手順**　印が押せなければ Finder から同じ .app を再度開く。ターミナルなら `open "$app"`（移動した場合はパスも変更）。「設定…」が出たら通常幅を確認し、必要なら「終了」。それでも操作できなければアクティビティモニタで `obake` だけを終了する。折りたたみ中と分かるときは登録済みキーでも戻せる。
+**復旧手順**　印が押せなければ Finder から同じ .app を再度開く。ターミナルなら `open build/obake.app`（移動した場合はパスも変更）。「設定…」が出たら通常幅を確認し、必要なら「終了」。それでも操作できなければアクティビティモニタで `obake` だけを終了する。折りたたみ中と分かるときは登録済みキーでも戻せる。
 
 ## 3. 旧版に対応する13項目
 
-各行に **合格・不合格・未試験理由** を記録する。幅は要求値と実測を分ける。可能なら Xcode で `updateItems()` の反映後に `separator.button?.window?.frame.width` を確認し、ノッチ裏にあるかは目視でも確かめる。旧版の 26 pt と 5,002 pt は合否の基準にしない。
+各行に **合格・不合格・未試験理由** を記録する。幅は要求値と実測を分ける。実測できない場合は「幅は未測定」とし、左右の項目とノッチの位置を目視で記録する。旧版の 26 pt と 5,002 pt は合否の基準にしない。
 
 | 番号 | 操作 | 期待結果と観察点 |
 | --- | --- | --- |
@@ -58,8 +67,15 @@ open "$app"
 - **設定**　修飾キー 6 組と英字 26 個、選択と使用中の区別、初期値に戻す → 適用、競合の注意書き、ログイン状態、常設の復旧・終了を確認する。旧キー解放だけ失敗した場合は新キーと再起動案内を確認する。再現できない失敗は未試験とする。
 - **復旧**　通常幅でも見えないときに Finder を前面にする、表示領域を広げる、外部画面で縦線と印を右へ寄せる順を試す。空の左側を自動判定しないことを確認する。
 - **印**　明暗、1x・2x、選択時、コントラストを上げた状態で[見本](../brand/README.md)と比較。18 pt、通常時は塗り、折りたたみ中は中抜き。目と輪郭がつぶれず、色が OS に追従するか確認する。Tab 移動と VoiceOver の状態読み上げも確認する。
-- **報告**　head SHA、機種、OS ビルド、Xcode・SDK、画面と倍率、署名、各行の実測、合否、再現手順、環境を戻した結果を添える。初回・試行・メニュー・設定・復旧・印 2 状態の画像は、個人情報が写らず既存の権限で撮れる場合に限る。
+- **報告**　head SHA、機種、OS ビルド、CLT・Swift・SDK、画面と倍率、署名、各行の実測、合否、再現手順、環境を戻した結果を添える。初回・試行・メニュー・設定・復旧・印 2 状態の画像は、個人情報が写らず既存の権限で撮れる場合に限る。
 
 ## 5. CI の範囲
 
-[GitHub Actions](../.github/workflows/ci.yml) は main 宛て PR と main への反映時に実行する。Linux で Swift 6.2.3 の `swift test` と旧 Rust 版の整形・check・テスト・Clippy を実行する。macOS 26 ARM64 では `swift test` と第 2 節のスクリプトを実行する。XCTest はアプリを常駐させず、キー割当の 156 通りも検査する。CI ではメニューバー操作やログイン項目の登録を行わない。
+[GitHub Actions](../.github/workflows/ci.yml) は main 宛て PR と main への反映時に実行する。GUI の操作やログイン項目の変更は行わない。
+
+| ジョブ | 実行内容 |
+| --- | --- |
+| `macos-clt` | macOS 26 ARM64。開発ツールのパスを CLT に固定し、`swift test` と第 2 節のスクリプトを実行 |
+| `macos` | Xcode の比較用。共有 Scheme `obake` で [test-macos.sh](../scripts/test-macos.sh) が Debug ビルド・Swift Testing・アプリ検証を実行 |
+| `swift-linux` | Swift 6.2.3 の `swift test` で共通 8 件を実行 |
+| `linux` | 旧 Rust 版の整形・check・テスト・Clippy |

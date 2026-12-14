@@ -26,7 +26,7 @@ struct SettingsView: View {
 
     private var status: some View {
         HStack {
-            Image(folded ? "menubar-folded" : "menubar-normal")
+            Image(nsImage: MenuMark.image(folded: folded))
                 .renderingMode(.template).accessibilityHidden(true)
             if folded {
                 Text("折りたたみ中")
@@ -197,7 +197,7 @@ struct SettingsView: View {
             Label("隠す項目", systemImage: "cloud")
             SwiftUI.Divider().frame(height: 22).overlay(.primary)
             Label("残す項目", systemImage: "bell")
-            Image("menubar-normal").renderingMode(.template)
+            Image(nsImage: MenuMark.image(folded: false)).renderingMode(.template)
         }
         .padding(.horizontal, 24).padding(.vertical, 10)
         .background(.quaternary, in: Capsule())

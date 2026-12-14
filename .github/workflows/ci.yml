@@ -43,6 +43,24 @@ jobs:
       - run: cargo test --workspace --locked
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+  macos-clt:
+    runs-on: macos-26
+    timeout-minutes: 10
+    env:
+      DEVELOPER_DIR: /Library/Developer/CommandLineTools
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check the standalone Apple toolchain
+        run: |
+          test "$(uname -m)" = arm64
+          test "$(xcrun --find swift)" = "$DEVELOPER_DIR/usr/bin/swift"
+          xcrun --sdk macosx --show-sdk-version
+          swift --version
+      - run: swift test
+      - run: ./scripts/build-app-clt.sh
+
   macos:
     runs-on: macos-26
     timeout-minutes: 10
@@ -58,5 +76,5 @@ jobs:
           xcodebuild -version
           swift --version
       - run: swift test
-      - name: Build, run XCTest and verify ad hoc signing
+      - name: Build, run Swift Testing and verify ad hoc signing
         run: ./scripts/test-macos.sh

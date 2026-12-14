@@ -28,7 +28,7 @@
 
 ## Swift 版の構成
 
-[Swift Package](../Package.swift) は状態管理を担う。画面や API が必要な処理は [Xcode プロジェクト](../macos/obake.xcodeproj) に置く。常駐起動直後や Finder の再オープンでは SwiftUI の環境値を持つビューがないため、AppKit のデリゲートが NSWindowController と NSHostingController を保持し、ひとつの SwiftUI 設定画面を前面に出す。
+[Swift Package](../Package.swift) は共通の状態管理に加え、macOS ではアプリと物理キーのテストもビルドする。[CLT 版](../scripts/build-app-clt.sh) と [Xcode 版](../macos/obake.xcodeproj) は Swift ソースと画像、日本語メニューを共有する。CLT 版は PNG と .icns を直接同梱し、Xcode 版は Asset Catalog を使う。常駐起動直後や Finder の再オープンでは SwiftUI の環境値を持つビューがないため、AppKit のデリゲートが NSWindowController と NSHostingController を保持し、ひとつの SwiftUI 設定画面を前面に出す。
 
 | 場所 | 責務 |
 | --- | --- |

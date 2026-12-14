@@ -6,15 +6,15 @@
 
 ## Mac で試す
 
-macOS 26 SDK を含む Xcode 26 とコマンドラインツールを用意し、リポジトリのルートで実行します。旧版と他のメニューバー管理アプリは先に終了してください。
+Apple Silicon Mac に Command Line Tools 26.5 以降を用意し、リポジトリのルートで実行します。Xcode 本体は不要です。未導入なら `xcode-select --install` でインストールできます。旧版と他のメニューバー管理アプリは先に終了してください。
 
 ```sh
 swift test
-./scripts/test-macos.sh
-open DerivedData/Build/Products/Debug/obake.app
+./scripts/build-app-clt.sh
+open build/obake.app
 ```
 
-Xcode からは [macos/obake.xcodeproj](macos/obake.xcodeproj) の共有 Scheme `obake` を使います。アドホック署名で検証します。公証済みの配布版はありません。
+[ビルドスクリプト](scripts/build-app-clt.sh) は arm64 の Release 版にアドホック署名し、画像と日本語リソースの読み込みを確認します。公証済みの配布版はありません。
 
 1. **並べる**　⌘ を押しながら、動かせる項目をひとつ縦線の左へドラッグします。左から「隠す項目 → 縦線 → 残す項目 → お化けの印」の順です。
 2. **一度試す**　初回案内で「切り替えを試す」を押し、左の項目がどう変わるか見ます。印が塗りなら通常幅、中抜きなら折りたたみ中です。
@@ -38,5 +38,6 @@ Xcode からは [macos/obake.xcodeproj](macos/obake.xcodeproj) の共有 Scheme 
 
 - [Mac 実機試験と CI](docs/macos.md)　Swift 版の画面とログイン動作は実機試験待ちです。上の画像はイメージです。[印の2状態とアプリアイコンの見本](brand/README.md)もあります。
 - [構成と復旧条件](docs/design.md) ／ [機能比較・権限・配布](docs/research.md)
+- 比較用に [Xcode プロジェクト](macos/obake.xcodeproj) と共有 Scheme `obake` も残しています。
 - [MenuBarCore](Sources/MenuBarCore) は外部依存のない Swift Package です。Linux でも Swift 6.0 以降の `swift test` で確認できます。
 - [旧 Rust 版](crates) は比較用に残しています。比較元は `de87550`。テストは `cargo test --workspace --locked`、旧版のビルドと実測は[旧試験記録](docs/legacy-rust.md)を参照してください。

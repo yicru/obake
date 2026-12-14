@@ -2,6 +2,19 @@ import AppKit
 import MenuBarCore
 import SwiftUI
 
+/// AppKit resolves the same name from compiled assets or loose PNG/@2x pairs.
+@MainActor
+enum MenuMark {
+    static func image(folded: Bool) -> NSImage {
+        let name = folded ? "menubar-folded" : "menubar-normal"
+        let image = Bundle.main.image(forResource: NSImage.Name(name))
+            ?? NSImage(named: NSImage.Name(name))
+            ?? NSImage(size: NSSize(width: 18, height: 18))
+        image.isTemplate = true
+        return image
+    }
+}
+
 @main
 @MainActor
 enum Application {
@@ -60,14 +73,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, Ob
                 commands.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
             }
         }
-        add(String(localized: "通常幅に戻す"), #selector(restore))
+        add(String(localized: "menu.restore", defaultValue: "通常幅に戻す"), #selector(restore))
         menu.addItem(.separator())
-        add(String(localized: "設定…"), #selector(openPreferences), ",")
-        add(String(localized: "並べ方を見る…"), #selector(openGuide))
-        add(String(localized: "アイコンが見えないとき…"), #selector(openRecovery))
+        add(String(localized: "menu.settings", defaultValue: "設定…"), #selector(openPreferences), ",")
+        add(String(localized: "menu.arrange", defaultValue: "並べ方を見る…"), #selector(openGuide))
+        add(String(localized: "menu.recovery", defaultValue: "アイコンが見えないとき…"), #selector(openRecovery))
         menu.addItem(.separator())
-        add(String(localized: "終了"), #selector(quit), "q")
-        commands.addItem(withTitle: String(localized: "閉じる"),
+        add(String(localized: "menu.quit", defaultValue: "終了"), #selector(quit), "q")
+        commands.addItem(withTitle: String(localized: "menu.close", defaultValue: "閉じる"),
                          action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         NSApp.mainMenu = main
     }
@@ -86,10 +99,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, Ob
     private func updateItems() {
         let folded = session.divider == .wide
         separator.length = folded ? 5_000 : NSStatusItem.variableLength
-        let name = folded ? "menubar-folded" : "menubar-normal"
-        let mark = NSImage(named: NSImage.Name(name))
-        mark?.isTemplate = true
-        control.button?.image = mark
+        control.button?.image = MenuMark.image(folded: folded)
         control.button?.setAccessibilityLabel(folded
             ? String(localized: "obake、切り替えボタン、折りたたみ中")
             : String(localized: "obake、切り替えボタン、通常幅"))
@@ -115,7 +125,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, Ob
         if settings == nil {
             let root = SettingsView(app: self, preferences: preferences)
             let window = NSWindow(contentViewController: NSHostingController(rootView: root))
-            window.title = String(localized: "obake の設定")
+            window.title = String(localized: "window.settings", defaultValue: "obake の設定")
             window.isReleasedWhenClosed = false
             window.isRestorable = false
             window.delegate = self
