@@ -1,0 +1,20 @@
+#!/bin/bash
+# Run in an isolated GUI session, after build-app-clt.sh. This test takes focus.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work="$(mktemp -d "$PWD/build/.window.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+app="$work/WindowTests.app"
+cp -R build/obake.app "$app"
+plutil -replace CFBundleIdentifier -string com.github.yicru.menubar-manager.window-tests "$app/Contents/Info.plist"
+bin="$(swift build -c release --arch arm64 --show-bin-path)"
+swiftc -parse-as-library -D WINDOW_TEST -target arm64-apple-macosx26.0 \
+    -I "$bin/Modules" "$bin"/MenuBarCore.build/*.o macos/obake/*.swift scripts/WindowTests.swift \
+    -o "$app/Contents/MacOS/obake"
+codesign --force --sign - "$app"
+# Start with an ordinary Finder window in front, as in the manual test.
+open -a Finder "$work"
+open -W --stdout "$work/result.log" --stderr "$work/stderr.log" "$app"
+cat "$work/result.log"
+# open reports launch success, independently of the exit status of the app.
+grep -Fxq "Window tests passed" "$work/result.log" || { cat "$work/stderr.log"; exit 1; }

@@ -1,0 +1,123 @@
+import MenuBarCore
+import Testing
+
+struct MenuBarCoreTests {
+    @Test func startsNormalAndAlternatesWithoutATimer() {
+        var session = Session()
+        #expect(session.divider == .normal)
+        session.toggle()
+        #expect(session.divider == .wide)
+        session.toggle()
+        #expect(session.divider == .normal)
+        session.restore()
+        session.restore()
+        #expect(session.divider == .normal)
+    }
+
+    @Test func everyMenuChoiceRoundTrips() throws {
+        #expect(Shortcut().value == "Ctrl+Alt+Cmd+M")
+        #expect(Shortcut().label == "⌃⌥⌘M")
+        let prefixes = ["Ctrl+Alt+Cmd", "Ctrl+Cmd", "Alt+Cmd", "Shift+Cmd", "Ctrl+Shift", "Ctrl+Alt"]
+        #expect(Shortcut.Modifiers.allCases.map(\.rawValue) == prefixes)
+        #expect(String(Shortcut.letters) == "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+        for modifier in Shortcut.Modifiers.allCases {
+            for key in Shortcut.letters {
+                let choice = try #require(Shortcut(modifier, key))
+                #expect(Shortcut(saved: choice.value) == choice)
+            }
+        }
+    }
+
+    @Test func rejectsUnmodifiedNonLetterAndCorruptPreferences() {
+        for value in ["", "M", "Cmd+M", "Ctrl+Alt+MediaPlayPause", "Ctrl+Cmd+AA", "Ctrl+Cmd+1",
+                      "Ctrl+Cmd+", "Ctrl+Alt+Cmd+m", "Ctrl+Alt+Cmd+Ｍ", "Ctrl+Cmd++K"] {
+            #expect(Shortcut(saved: value) == nil)
+        }
+        #expect(Shortcut(.controlOption, "1") == nil)
+    }
+
+    @Test func failedRegistrationPreservesThePreviousBinding() throws {
+        enum Failure: Error { case busy }
+        var keys = Shortcuts()
+        let first = Shortcut()
+        let other = try #require(Shortcut(.controlCommand, "K"))
+        #expect(throws: Failure.busy) {
+            try keys.change(to: first) { _, _ in throw Failure.busy }
+        }
+        #expect(keys.active == nil)
+        let initial = keys.change(to: first) { _, _ in }
+        #expect(initial == nil)
+        #expect(throws: Failure.busy) {
+            try keys.change(to: other) { _, _ in throw Failure.busy }
+        }
+        #expect(keys.active == first)
+        let duplicate = keys.change(to: first) { _, _ in Issue.record("duplicate registration") }
+        #expect(duplicate == nil)
+        let previous = keys.change(to: other) { _, _ in }
+        #expect(previous == first)
+        #expect(keys.active == other)
+    }
+
+    @Test func repeatReleaseAndRetiredIDsNeverToggle() throws {
+        var keys = Shortcuts()
+        var first: UInt32 = 0
+        keys.change(to: Shortcut()) { _, id in first = id }
+        let presses = [true, true, false, true].map { keys.shouldToggle(id: first, pressed: $0) }
+        #expect(presses == [true, false, false, true])
+        var next: UInt32 = 0
+        let other = try #require(Shortcut(.controlCommand, "K"))
+        keys.change(to: other) { _, id in next = id }
+        let mixed = [
+            keys.shouldToggle(id: first, pressed: true),
+            keys.shouldToggle(id: next, pressed: true),
+            keys.shouldToggle(id: first, pressed: false),
+            keys.shouldToggle(id: next, pressed: true)
+        ]
+        #expect(mixed == [false, true, false, false])
+    }
+
+    @Test func firstRunAndReturningUsers() {
+        let session = Session()
+        #expect(session.initialPage(hasSeenSetup: false, hasShortcut: false, bundled: true) == .arrange)
+        #expect(session.initialPage(hasSeenSetup: true, hasShortcut: false, bundled: true) == .settings)
+        #expect(session.initialPage(hasSeenSetup: true, hasShortcut: true, bundled: false) == .settings)
+        #expect(session.initialPage(hasSeenSetup: true, hasShortcut: true, bundled: true) == nil)
+    }
+
+    @Test func trialCanBeRestoredWithTheRealControlOrInterrupted() {
+        var session = Session()
+        session.show(.arrange)
+        session.toggle()
+        #expect(session.page == .trial)
+        #expect(session.divider == .wide)
+        session.toggle()
+        #expect(session.divider == .normal)
+        session.toggle()
+        session.interruptTrial()
+        #expect(session.page == .trial)
+        #expect(session.divider == .normal)
+        session.interruptTrial()
+        #expect(session.divider == .normal)
+        session.toggle()
+        #expect(session.divider == .wide)
+        session.close()
+        #expect(session.page == nil)
+        #expect(session.divider == .normal)
+        for destination in [Session.Page.recovery, .settings, .arrange] {
+            session.show(.trial)
+            session.show(destination)
+            #expect(session.divider == .normal)
+        }
+    }
+
+    @Test func normalUseHasNoTrialCleanup() {
+        var session = Session()
+        session.show(.settings)
+        session.toggle()
+        session.interruptTrial()
+        session.close()
+        #expect(session.divider == .wide)
+        session.show(.settings)
+        #expect(session.divider == .normal)
+    }
+}

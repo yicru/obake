@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="142" height="154" viewBox="0 0 142 154">
+  <title>obake</title>
+  <defs>
+    <linearGradient id="prism" gradientUnits="userSpaceOnUse" x1="38" y1="90" x2="103" y2="147">
+      <stop stop-color="#9cfbdf"/>
+      <stop offset=".27" stop-color="#9be4ff"/>
+      <stop offset=".49" stop-color="#c0afff"/>
+      <stop offset=".74" stop-color="#ffadd8"/>
+      <stop offset="1" stop-color="#ffe4a5"/>
+    </linearGradient>
+  </defs>
+  <path id="mark-shadow" fill="url(#prism)" transform="translate(12 12)" d="M0 142 14.75 48.75A58 58 0 0 1 129.25 67.25L117 142Z"/>
+  <path fill="white" d="M0 142 14.75 48.75A58 58 0 0 1 129.25 67.25L117 142Z"/>
+  <g fill="#08080a">
+    <ellipse cx="58" cy="58" rx="10.5" ry="17.5" transform="rotate(8 58 58)"/>
+    <ellipse cx="97" cy="62" rx="10.5" ry="17.5" transform="rotate(8 97 62)"/>
+  </g>
+</svg>

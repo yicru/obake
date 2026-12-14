@@ -1,0 +1,297 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A8D22738EA6207D98D7E41D0 /* Application.swift in Sources */ = { isa = PBXBuildFile; fileRef = B39BBDFAE593E266A69B98B0 /* Application.swift */; };
+		CD3F2978BA72AC975D69F3BC /* HotKeys.swift in Sources */ = { isa = PBXBuildFile; fileRef = 84F0311F8FFA3162A14E1D39 /* HotKeys.swift */; };
+		E21238A4A40E829CA09A8EA1 /* Preferences.swift in Sources */ = { isa = PBXBuildFile; fileRef = 6EAEBFB3A7659F9B7C359ADC /* Preferences.swift */; };
+		8CC8F811DE96898D792F2645 /* SettingsView.swift in Sources */ = { isa = PBXBuildFile; fileRef = EEDE96C56CBAC202420A47BC /* SettingsView.swift */; };
+		603E7708AD4D67629FA70576 /* MenuBarCore in Frameworks */ = { isa = PBXBuildFile; productRef = D458110CD11CD5725858A446 /* MenuBarCore */; };
+		BB2D13760B183ECDE096E6F9 /* Assets.xcassets in Resources */ = { isa = PBXBuildFile; fileRef = 28AAD1477D5182D66D4B03B3 /* Assets.xcassets */; };
+		EFD8F8303D8E53B47C5DFDB7 /* MenuBarCoreTests.swift in Sources */ = { isa = PBXBuildFile; fileRef = C8C696C613C8A51E0449BCA5 /* MenuBarCoreTests.swift */; };
+		E5605ACF2DC1311206C63220 /* HotKeys.swift in Sources */ = { isa = PBXBuildFile; fileRef = 84F0311F8FFA3162A14E1D39 /* HotKeys.swift */; };
+		C74C195A18AE32BC1DBF844C /* HotKeyTests.swift in Sources */ = { isa = PBXBuildFile; fileRef = 5409296FD36895A583D1FDE1 /* HotKeyTests.swift */; };
+		7F96AA86FF82D3B788D6028B /* MenuBarCore in Frameworks */ = { isa = PBXBuildFile; productRef = 899FC9DC40BD552E2E6F1ADF /* MenuBarCore */; };
+		62DFDA001710EAFFC123B320 /* Localizable.strings in Resources */ = { isa = PBXBuildFile; fileRef = 62DFDA001710EAFFC123B321 /* Localizable.strings */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		28AAD1477D5182D66D4B03B3 /* Assets.xcassets */ = { isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B39BBDFAE593E266A69B98B0 /* Application.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Application.swift; sourceTree = "<group>"; };
+		84F0311F8FFA3162A14E1D39 /* HotKeys.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotKeys.swift; sourceTree = "<group>"; };
+		6EAEBFB3A7659F9B7C359ADC /* Preferences.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Preferences.swift; sourceTree = "<group>"; };
+		EEDE96C56CBAC202420A47BC /* SettingsView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		5409296FD36895A583D1FDE1 /* HotKeyTests.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotKeyTests.swift; sourceTree = "<group>"; };
+		C8C696C613C8A51E0449BCA5 /* MenuBarCoreTests.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../Tests/MenuBarCoreTests/MenuBarCoreTests.swift; sourceTree = "<group>"; };
+		7B594B6DB375E1BF3F23CDD6 /* Info.plist */ = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		5C9E91026862AC95188BD06E /* obake.app */ = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = obake.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		0B9117138C12CCCCA13B733D /* MenuBarMacTests.xctest */ = { isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MenuBarMacTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		62DFDA001710EAFFC123B323 /* en */ = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = Resources/en.lproj/Localizable.strings; sourceTree = "<group>"; };
+		62DFDA001710EAFFC123B322 /* ja */ = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = Resources/ja.lproj/Localizable.strings; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		3D3CC18069473BC26EBBCF9D /* Frameworks */ = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (603E7708AD4D67629FA70576 /* MenuBarCore in Frameworks */,); runOnlyForDeploymentPostprocessing = 0; };
+		4C55C92272D0858DB14A98B8 /* Frameworks */ = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (7F96AA86FF82D3B788D6028B /* MenuBarCore in Frameworks */,); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		4A5B5759A67AE8F36DB8E09A /* obake */ = {
+			isa = PBXGroup;
+			children = (
+				B39BBDFAE593E266A69B98B0 /* Application.swift */,
+				84F0311F8FFA3162A14E1D39 /* HotKeys.swift */,
+				6EAEBFB3A7659F9B7C359ADC /* Preferences.swift */,
+				EEDE96C56CBAC202420A47BC /* SettingsView.swift */,
+				28AAD1477D5182D66D4B03B3 /* Assets.xcassets */,
+				62DFDA001710EAFFC123B321 /* Localizable.strings */,
+				7B594B6DB375E1BF3F23CDD6 /* Info.plist */,
+			);
+			path = obake;
+			sourceTree = "<group>";
+		};
+		AF2FE42487CA284123DFDE1E /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				5409296FD36895A583D1FDE1 /* HotKeyTests.swift */,
+			);
+			path = Tests;
+			sourceTree = "<group>";
+		};
+		0120EDA677CAB5FD065D8098 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				5C9E91026862AC95188BD06E /* obake.app */,
+				0B9117138C12CCCCA13B733D /* MenuBarMacTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		8D39E4C30594FF9191E25469 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				4A5B5759A67AE8F36DB8E09A /* obake */,
+				AF2FE42487CA284123DFDE1E /* Tests */,
+				C8C696C613C8A51E0449BCA5 /* MenuBarCoreTests.swift */,
+				0120EDA677CAB5FD065D8098 /* Products */,
+			);
+			name = Sources;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		73102225C7E7DFD622ED8662 /* obake */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7736F0A76A31A41C40ECF011 /* Build configuration list for obake */;
+			buildPhases = (
+				7088B646D7E365047D661E57 /* Sources */,
+				3D3CC18069473BC26EBBCF9D /* Frameworks */,
+				D258CE1970771C6CF2398BFA /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = obake;
+			packageProductDependencies = (
+				D458110CD11CD5725858A446 /* MenuBarCore */,
+			);
+			productName = obake;
+			productReference = 5C9E91026862AC95188BD06E /* obake.app */;
+			productType = "com.apple.product-type.application";
+		};
+		AE4B21DC6B59960204682335 /* MenuBarMacTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 85EE6C358637EEB6076DBF7E /* Build configuration list for MenuBarMacTests */;
+			buildPhases = (
+				2655385354A6B82AD8D6FB15 /* Sources */,
+				4C55C92272D0858DB14A98B8 /* Frameworks */,
+				2E6473E9695F961C4314D1EA /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = MenuBarMacTests;
+			packageProductDependencies = (
+				899FC9DC40BD552E2E6F1ADF /* MenuBarCore */,
+			);
+			productName = MenuBarMacTests;
+			productReference = 0B9117138C12CCCCA13B733D /* MenuBarMacTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		98F54143AB4E86B28C3AFEE0 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 2600;
+			};
+			buildConfigurationList = 73CA5ED3B75FDA1E847BE7D5 /* Build configuration list for Project */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				ja,
+				Base,
+			);
+			mainGroup = 8D39E4C30594FF9191E25469 /* Sources */;
+			packageReferences = (
+				94A0426E8D3203DA5468CCF0 /* XCLocalSwiftPackageReference ".." */,
+			);
+			productRefGroup = 0120EDA677CAB5FD065D8098 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				73102225C7E7DFD622ED8662 /* obake */,
+				AE4B21DC6B59960204682335 /* MenuBarMacTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		D258CE1970771C6CF2398BFA /* Resources */ = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (BB2D13760B183ECDE096E6F9 /* Assets.xcassets in Resources */, 62DFDA001710EAFFC123B320 /* Localizable.strings in Resources */,); runOnlyForDeploymentPostprocessing = 0; };
+		2E6473E9695F961C4314D1EA /* Resources */ = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		7088B646D7E365047D661E57 /* Sources */ = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A8D22738EA6207D98D7E41D0 /* Application.swift in Sources */, CD3F2978BA72AC975D69F3BC /* HotKeys.swift in Sources */, E21238A4A40E829CA09A8EA1 /* Preferences.swift in Sources */, 8CC8F811DE96898D792F2645 /* SettingsView.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
+		2655385354A6B82AD8D6FB15 /* Sources */ = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (EFD8F8303D8E53B47C5DFDB7 /* MenuBarCoreTests.swift in Sources */, E5605ACF2DC1311206C63220 /* HotKeys.swift in Sources */, C74C195A18AE32BC1DBF844C /* HotKeyTests.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXVariantGroup section */
+		62DFDA001710EAFFC123B321 /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				62DFDA001710EAFFC123B323 /* en */,
+				62DFDA001710EAFFC123B322 /* ja */,
+			);
+			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
+
+/* Begin XCBuildConfiguration section */
+		1D112BEE95B54AE7974F1755 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.github.yicru.menubar-manager";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				INFOPLIST_FILE = obake/Info.plist;
+				CURRENT_PROJECT_VERSION = 2;
+				MARKETING_VERSION = 0.2.0;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Debug;
+		};
+		B76B52469F1A30544246D8CF /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.github.yicru.menubar-manager";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				INFOPLIST_FILE = obake/Info.plist;
+				CURRENT_PROJECT_VERSION = 2;
+				MARKETING_VERSION = 0.2.0;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Release;
+		};
+		8BC0AE4C3BCDAD223D9EA1CC /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.github.yicru.menubar-manager.tests";
+				GENERATE_INFOPLIST_FILE = YES;
+			};
+			name = Debug;
+		};
+		0D0BE06F921C68D9DB78FF03 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.github.yicru.menubar-manager.tests";
+				GENERATE_INFOPLIST_FILE = YES;
+			};
+			name = Release;
+		};
+		BFD315016DE16320F7E2120C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				ENABLE_TESTABILITY = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				ONLY_ACTIVE_ARCH = YES;
+			};
+			name = Debug;
+		};
+		1D8C0C6B1D22EA8C7669B263 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		7736F0A76A31A41C40ECF011 /* Build configuration list for obake */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1D112BEE95B54AE7974F1755 /* Debug */,
+				B76B52469F1A30544246D8CF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		85EE6C358637EEB6076DBF7E /* Build configuration list for MenuBarMacTests */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8BC0AE4C3BCDAD223D9EA1CC /* Debug */,
+				0D0BE06F921C68D9DB78FF03 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		73CA5ED3B75FDA1E847BE7D5 /* Build configuration list for Project */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BFD315016DE16320F7E2120C /* Debug */,
+				1D8C0C6B1D22EA8C7669B263 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		94A0426E8D3203DA5468CCF0 /* XCLocalSwiftPackageReference ".." */ = { isa = XCLocalSwiftPackageReference; relativePath = ".."; };
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		D458110CD11CD5725858A446 /* MenuBarCore */ = { isa = XCSwiftPackageProductDependency; package = 94A0426E8D3203DA5468CCF0 /* XCLocalSwiftPackageReference ".." */; productName = MenuBarCore; };
+		899FC9DC40BD552E2E6F1ADF /* MenuBarCore */ = { isa = XCSwiftPackageProductDependency; package = 94A0426E8D3203DA5468CCF0 /* XCLocalSwiftPackageReference ".." */; productName = MenuBarCore; };
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 98F54143AB4E86B28C3AFEE0 /* Project object */;
+}

@@ -1,2 +1,9 @@
 /target/
 .DS_Store
+/.build/
+/.swiftpm/
+# Only the standalone macOS toolchain resolves test dependencies.
+/Package.resolved
+/DerivedData/
+xcuserdata/
+/build/

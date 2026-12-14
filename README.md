@@ -1,45 +1,43 @@
-# menubar-manager（仮名）
+# obake
 
-よく使うメニューバー項目を残し、ほかの項目をクリックやショートカットで呼び戻す macOS 26 向けの Rust アプリです。起動時は通常幅です。M1 Max の内蔵画面で、起動判定を手元修正した B 版の切替、設定の保存、Finder からの復旧を確認しました。[試験表](docs/macos.md)に結果と再確認事項をまとめています。
+[日本語](README.ja.md)
 
-## Mac で試す
+**Hide menu bar icons. Bring them back with a click.** Drag the icons you use less often to the left of a divider. Click the ghost to tuck them away, then click again to show them.
 
-Apple Silicon Mac で Xcode Command Line Tools と Rust stable を用意し、リポジトリのルートで実行します。ローカル検証用の .app を作成します。公証済みの配布版はまだありません。
+![obake and a wave of colorful dots flowing from a Mac menu bar](brand/mv-01/readme-1920x1080.png)
 
-```sh
-rustup target add aarch64-apple-darwin
-./scripts/build-app.sh
-open "target/Menubar Manager.app"
-```
+obake runs on Apple silicon Macs with macOS 26. It changes the width of its own divider and leaves the arrangement up to you. It needs no Accessibility, Screen Recording, or Input Monitoring access. The app follows your Mac’s language settings and supports English and Japanese.
 
-1. 初回の案内を確認し、⌘ を押しながら移動できる項目をドラッグします。左から **隠す項目 → `|` → 残す項目 → `MB`** の順に並べます。
-2. `MB` を左クリックするか **⌃⌥⌘M**（Control + Option + Command + M）を押すと、区切りの左側の表示を切り替えます。10 秒で戻る実験用タイマーは廃止しました。
-3. `MB` を右クリックすると「再表示」「設定…」「終了」が使えます。「設定…」でも通常幅に戻ります。設定画面では修飾キーと英字を選び「適用」を押します。
-4. ログイン時起動は任意です。.app を「アプリケーション」に置いて開き、設定でオンにします。承認待ちなら macOS のシステム設定で許可します。
+## Try the preview
 
-## 利用上の制限
-
-- **ショートカット**　他アプリとの重複を検出できない場合があります。実機では後から登録したアプリがキーを受け取りました。両方のアプリで動作を確認し、重複したら別の組み合わせを選んでください。登録自体がエラーになった場合は元のキーを維持します。
-- **ログイン時起動**　ローカル検証用のアドホック署名では、`/Applications` に置いても「利用できません」と表示されました。正式な署名（Developer ID）が必要な可能性があります。通常の手動起動と切替は利用できます。
-
-## MB が見えないとき
-
-**Finder で起動中の同じ .app をもう一度開いてください。** 通常幅に戻して設定画面を開きます。ショートカットでの切替や、設定画面からの終了も可能です。
-
-新しい項目は左端に置かれ、ノッチの陰に入ることがあります。通常幅に戻しても空きが足りない場合は、前面アプリを Finder に切り替える、表示領域を広げる、外部画面で `MB` と `|` を ⌘ ドラッグで右へ寄せる方法を試してください。OS が画面内の表示を保証しないため、ノッチの裏の項目を自動で救出する機能はありません。
-
-## 開発
+Install Apple’s Command Line Tools 26.5 or later with `xcode-select --install` if needed. You can build with the standalone tools. Quit other menu bar managers, including the [legacy Rust version](crates), then run these commands from the repository root.
 
 ```sh
-cargo check --workspace --locked
-cargo test --workspace --locked
-cargo clippy --workspace --all-targets --locked -- -D warnings
+swift test
+./scripts/build-app-clt.sh
+open build/obake.app
 ```
 
-Linux では [menubar-core](crates/menubar-core/src/lib.rs) のテストを実行できます。[macOS 連携](crates/menubar-manager/src/macos.rs)の型検査は上記の Rust ターゲットを追加して `cargo check --workspace --all-targets --target aarch64-apple-darwin --locked` で行います。
+The first test run with the standalone tools downloads Swift Testing and SwiftSyntax. The [build script](scripts/build-app-clt.sh) creates an ad hoc signed arm64 release build and checks the icons and both translations. There’s no notarized download yet.
 
-- [実機試験表と CI](docs/macos.md)
-- [B 案の設計と復旧方法の比較](docs/design.md)
-- [製品比較・権限・配布・ライセンス](docs/research.md)
+1. **Arrange.** Hold ⌘ and drag one movable icon to the left of the vertical divider. Keep the ghost on the right, alongside the icons you want to see all the time.
+2. **Try it.** Click **Try It** in the setup window. The ghost changes from solid to an outline. Check which icons disappeared.
+3. **Bring them back.** Click **Show All and Finish**. From now on, click the ghost or press **⌃⌥⌘M** (Control + Option + Command + M) to toggle the icons.
 
-他アプリの自動移動・画面取得・非公開 API は使いません。アクセシビリティ、入力監視、画面収録の許可は求めません。
+Right-click or Control-click the ghost for **Show All**, **Settings…**, **How to Arrange…**, **Can’t See the Icon?**, and **Quit obake**. Choose **How to Arrange…** to repeat the setup.
+
+## Can’t see the ghost?
+
+**Reopen the same obake.app in Finder.** This resets the divider and opens Settings. From there you can also quit obake.
+
+If the menu bar is still crowded, switch to Finder, choose **More Space** in Displays, or try an external display. Hold ⌘ and drag the divider and ghost farther right. Icons may still sit behind the camera housing if they don’t fit at the normal divider width.
+
+See the [user guide](docs/guide.md) for keyboard shortcuts, login items, and migration from the Rust version.
+
+## Development
+
+- [MenuBarCore](Sources/MenuBarCore) contains the shared Swift code. Run `swift test` on Linux with Swift 6 or later for the eight core tests. macOS adds a ninth test covering 156 physical key combinations.
+- The [SwiftUI and AppKit app](macos/obake) shares its sources and [artwork](brand/README.md) with the [Xcode project](macos/obake.xcodeproj). CI exercises both build paths. The image above is an illustration. On-device checks for the Swift UI and login behavior are pending.
+- The hero uses [Archivo](https://fonts.google.com/specimen/Archivo) from Google Fonts under the [SIL Open Font License 1.1](https://github.com/google/fonts/blob/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/archivo/OFL.txt). See the [type settings and font sources](brand/README.md#typography).
+- The [Mac test plan](docs/macos.md), [design notes](docs/design.md), and [research](docs/research.md) are in Japanese.
+- The [legacy Rust implementation](crates) remains available for comparison with commit `de87550`. Run `cargo test --workspace --locked` or read the [original Mac test results](docs/legacy-rust.md) in Japanese.

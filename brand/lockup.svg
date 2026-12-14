@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="523" height="154" viewBox="0 0 523 154">
+  <title>obake</title>
+  <defs>
+    <linearGradient id="prism" gradientUnits="userSpaceOnUse" x1="38" y1="90" x2="103" y2="147">
+      <stop stop-color="#9cfbdf"/>
+      <stop offset=".27" stop-color="#9be4ff"/>
+      <stop offset=".49" stop-color="#c0afff"/>
+      <stop offset=".74" stop-color="#ffadd8"/>
+      <stop offset="1" stop-color="#ffe4a5"/>
+    </linearGradient>
+  </defs>
+  <path id="mark-shadow" fill="url(#prism)" transform="translate(12 12)" d="M0 142 14.75 48.75A58 58 0 0 1 129.25 67.25L117 142Z"/>
+  <path fill="white" d="M0 142 14.75 48.75A58 58 0 0 1 129.25 67.25L117 142Z"/>
+  <g fill="#08080a">
+    <ellipse cx="58" cy="58" rx="10.5" ry="17.5" transform="rotate(8 58 58)"/>
+    <ellipse cx="97" cy="62" rx="10.5" ry="17.5" transform="rotate(8 97 62)"/>
+  </g>
+  <g fill="white" fill-rule="evenodd" transform="translate(176 36)">
+    <path d="M32.5 19C51 19 65 32 65 51.5S51 84 32.5 84 0 71 0 51.5 14 19 32.5 19ZM32.5 36C25 36 19 41 19 51.5S25 67 32.5 67 46 62 46 51.5 40 36 32.5 36Z"/>
+    <path d="M74 0H93V28C97 22 104 19 112 19 128 19 139 33 139 51.5S128 84 112 84C104 84 97 81 93 75V83H74ZM106 36C98 36 93 42 93 51.5S98 67 106 67 120 61 120 51.5 114 36 106 36Z"/>
+    <path d="M209 20V83H190V75C186 81 179 84 171 84 155 84 144 70 144 51.5S155 19 171 19C179 19 186 22 190 28V20ZM177 36C169 36 163 42 163 51.5S169 67 177 67 190 61 190 51.5 185 36 177 36Z"/>
+    <path d="M221 0H240V46L259 20H282L257 51 282 83H259L240 56V83H221Z"/>
+    <path d="M346 57H303C304 65 309 69 316 69 321 69 324 67 326 63H345C341 76 330 84 316 84 297 84 284 71 284 51.5S297 19 316 19C335 19 347 32 347 51.5ZM303 46H328C328 39 323 34 316 34S304 38 303 46Z"/>
+  </g>
+</svg>
