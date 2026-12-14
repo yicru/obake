@@ -4,7 +4,9 @@
 "menu.recovery" = "アイコンが見えないとき…";
 "menu.quit" = "終了";
 "menu.close" = "閉じる";
+"window.welcome" = "obake へようこそ";
 "window.settings" = "obake の設定";
+"window.recovery" = "アイコンが見えないとき";
 "status.divider" = "obake の区切り";
 "status.button.folded" = "obake、切り替えボタン、折りたたみ中";
 "status.button.normal" = "obake、切り替えボタン、通常幅";

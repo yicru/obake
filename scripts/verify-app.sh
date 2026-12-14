@@ -42,6 +42,9 @@ func strings(_ language: String) throws -> [String: String] {
 let english = try strings("en")
 let japanese = try strings("ja")
 precondition(english["menu.restore"] == "Show All" && japanese["menu.restore"] == "通常幅に戻す")
+precondition(english["window.welcome"] == "Welcome to obake" && japanese["window.welcome"] == "obake へようこそ")
+precondition(english["window.settings"] == "obake Settings" && japanese["window.settings"] == "obake の設定")
+precondition(english["window.recovery"] == "Can’t See the Icon?" && japanese["window.recovery"] == "アイコンが見えないとき")
 precondition(english.keys == japanese.keys)
 for (key, value) in english {
     let translation = japanese[key]!

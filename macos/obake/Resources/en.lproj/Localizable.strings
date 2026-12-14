@@ -4,7 +4,9 @@
 "menu.recovery" = "Can’t See the Icon?";
 "menu.quit" = "Quit obake";
 "menu.close" = "Close";
+"window.welcome" = "Welcome to obake";
 "window.settings" = "obake Settings";
+"window.recovery" = "Can’t See the Icon?";
 "status.divider" = "obake divider";
 "status.button.folded" = "obake, toggle icons, collapsed";
 "status.button.normal" = "obake, toggle icons, expanded";

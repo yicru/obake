@@ -125,17 +125,30 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, Ob
         if settings == nil {
             let root = SettingsView(app: self, preferences: preferences)
             let window = NSWindow(contentViewController: NSHostingController(rootView: root))
-            window.title = String(localized: "window.settings")
             window.isReleasedWhenClosed = false
             window.isRestorable = false
             window.delegate = self
             window.center()
             settings = NSWindowController(window: window)
         }
-        NSApp.activate()
-        if let window = settings?.window, window.isMiniaturized { window.deminiaturize(nil) }
+        guard let window = settings?.window else { return }
+        switch page {
+        case .arrange, .trial: window.title = String(localized: "window.welcome")
+        case .settings: window.title = String(localized: "window.settings")
+        case .recovery: window.title = String(localized: "window.recovery")
+        }
+        if window.isMiniaturized { window.deminiaturize(nil) }
         settings?.showWindow(nil)
-        settings?.window?.makeKeyAndOrderFront(nil)
+
+        // An accessory app can still be launching or tracking the status menu.
+        // Request activation once AppKit has ordered the window and returned to
+        // the event loop. Never bring back a window the user just dismissed.
+        DispatchQueue.main.async { [weak window] in
+            guard let window, window.isVisible, !window.isMiniaturized else { return }
+            NSApp.activate()
+            window.makeKeyAndOrderFront(nil)
+            if !NSApp.isActive { window.orderFrontRegardless() }
+        }
     }
 
     func windowWillClose(_ notification: Notification) { session.close() }
