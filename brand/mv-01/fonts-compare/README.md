@@ -1,5 +1,7 @@
 # MV-01 headline studies
 
+[Round two](round-2/README.md) compares 24 layouts across seven styles, including wide, condensed, monospaced and pixel lettering.
+
 Eight families on the same artwork. Each row pairs a 35% landing page mockup with a full-size crop of its headline and subheading. Open the [full comparison sheet](comparison.png) to inspect the spacing. The [current Inter version](../hero-1920x1080-copy.png) is available as a reference.
 
 ## Shortlist

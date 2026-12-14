@@ -45,9 +45,9 @@ SOURCES = {
 }
 
 
-def font_path(cache: Path, family: str) -> Path:
+def font_path(cache: Path, family: str, sources=SOURCES) -> Path:
     slug = family.lower().replace(" ", "")
-    filename, sha = SOURCES[slug]
+    filename, sha = sources[slug]
     path = cache / f"{slug}.ttf"
     if path.exists():
         data = path.read_bytes()
@@ -102,18 +102,26 @@ STUDIES = (
 )
 
 
-def text_mask(path: Path, text: str, setting: Setting, scale: float) -> Image.Image:
+def text_mask(
+    path: Path, text: str, setting: Setting, scale: float, *, variations: dict[bytes, int] | None = None
+) -> Image.Image:
     """Shape the English copy with kerning, then apply subpixel tracking within words."""
     size = setting.size * scale
     factor = 4
     font = ImageFont.truetype(str(path), round(size * factor))
     axes = {b"Weight": setting.weight, b"Optical size": round(size)}
-    font.set_variation_by_axes(
-        [
-            min(axis["maximum"], max(axis["minimum"], axes.get(axis["name"], axis["default"])))
-            for axis in font.get_variation_axes()
-        ]
-    )
+    axes.update(variations or {})
+    try:
+        available = font.get_variation_axes()
+    except OSError:  # Static faces have no variation table.
+        available = []
+    if available:
+        font.set_variation_by_axes(
+            [
+                min(axis["maximum"], max(axis["minimum"], axes.get(axis["name"], axis["default"])))
+                for axis in available
+            ]
+        )
     pad = font.size
     mask = Image.new("L", (round(font.getlength(text)) + 2 * pad, 3 * pad))
     draw = ImageDraw.Draw(mask)

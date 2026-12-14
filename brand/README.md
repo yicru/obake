@@ -45,7 +45,7 @@ The [generator](generate_mv01.py) adapts MV-01 from `78bbb3f` in `docs/brand-mv-
 - [Landing page mockup](mv-01/hero-1920x1080-copy.png) shows the proposed “Download for macOS” button. The preview currently builds from source.
 - [Social card](mv-01/ogp-1200x630.png) uses a separate 1200 × 630 layout.
 
-[Compare eight headline families](mv-01/fonts-compare/README.md) on the same hero and social card, with links to the fonts and their licenses. The current artwork keeps Inter for the English copy. The clock uses Inter with tabular figures, and the terminal prompt also uses Inter.
+[Compare 24 headline treatments in seven styles](mv-01/fonts-compare/round-2/README.md) or [review the first eight families](mv-01/fonts-compare/README.md). Both studies link to the font sources and licenses. The current artwork keeps Inter for the English copy. The clock uses Inter with tabular figures, and the terminal prompt also uses Inter.
 
 To rebuild the main artwork, run these commands at the repository root. Pillow needs libraqm support to render the clock.
 
