@@ -64,12 +64,10 @@ jobs:
           swift test 2>&1 | tee "$RUNNER_TEMP/swift-test.log"
           grep -Fq 'Suite MenuBarCoreTests passed' "$RUNNER_TEMP/swift-test.log"
           grep -Fq 'Suite HotKeyTests passed' "$RUNNER_TEMP/swift-test.log"
-      - name: Exercise the accessory window in the runner session
-        shell: bash
-        run: |
-          TEST_APP_WINDOW=1 swift test --skip-build --filter WindowTests 2>&1 | tee "$RUNNER_TEMP/window-test.log"
-          grep -Fq 'Test accessoryWindow() passed' "$RUNNER_TEMP/window-test.log"
       - run: ./scripts/build-app-clt.sh
+      - name: Exercise the accessory window in the runner session
+        timeout-minutes: 3
+        run: ./scripts/test-window.sh
 
   macos:
     runs-on: macos-26

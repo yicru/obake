@@ -15,7 +15,9 @@ enum MenuMark {
     }
 }
 
+#if !WINDOW_TEST
 @main
+#endif
 @MainActor
 enum Application {
     static func main() {

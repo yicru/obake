@@ -74,7 +74,7 @@ swift --version
 
 ## 5. CI の範囲
 
-[GitHub Actions](../.github/workflows/ci.yml) は main 宛て PR と main への反映時に実行する。CLT ジョブでは専用のランナー上で [WindowTests](../macos/Tests/WindowTests.swift) を別途実行し、アクティブ状態、キーウインドウ、画面に合うタイトル、再オープンを確認する。普段の `swift test` では画面を出すこのテストをスキップする。実機の Finder 操作やログイン項目の変更は手動で確認する。
+[GitHub Actions](../.github/workflows/ci.yml) は main 宛て PR と main への反映時に実行する。CLT ジョブでは専用のランナー上で [テスト用バンドル](../scripts/test-window.sh) を別の Bundle ID で作成し、`open` で起動する。[WindowTests](../scripts/WindowTests.swift) で、アクティブ状態、キーウインドウ、画面に合うタイトル、再オープンを確認する。普段の `swift test` では画面を出さない。実機の Finder 操作やログイン項目の変更は手動で確認する。
 
 | ジョブ | 実行内容 |
 | --- | --- |
