@@ -12,7 +12,7 @@
 
 - **区切り**　左クリックとホットキーを同じ処理に集め、通常幅と 5,000 pt を切り替える。8,192 pt の要求が実機で 5,002 pt に制限されたため、実測値を超えない 5,000 pt に下げた。OS や画面を問わず成立する上限とはみなさない。操作状態を維持するため実験用のタイマーを廃止した。
 - **通常幅に戻す条件**　起動時、右クリックの「再表示」、設定を開くとき、Finder からの再オープン、画面構成の変更通知、終了時。通常幅に戻しても元々画面幅に収まらない項目は残り得る。
-- **キーの変更**　6 組の修飾キーと英字 A〜Z から選ぶ。既定は ⌃⌥⌘M。通常のキーを RegisterEventHotKey で登録する。全キーの傍受・メディアキー用のイベントタップは使わない。新規登録に成功してから保存して旧キーを解除する。競合時には旧キーを残し、起動時に登録できなければ設定画面を出して変更できるようにする。現在の登録 ID の押下だけを処理する。
+- **キーの変更**　6 組の修飾キーと英字 A〜Z から選ぶ。既定は ⌃⌥⌘M。通常のキーを RegisterEventHotKey で登録する。全キーの傍受・メディアキー用のイベントタップは使わない。新規登録に成功してから保存して旧キーを解除する。登録エラー時は旧キーを残し、起動時に登録できなければ設定画面を開く。他アプリとの重複が登録エラーにならない場合があるため、設定画面には常に注意書きを出す。現在の登録 ID の押下だけを処理する。
 - **設定**　[UserDefaults](https://developer.apple.com/documentation/foundation/userdefaults) に保存するアプリ独自の値は `ToggleShortcut` と `HasSeenSetup` の 2 つ。無効な保存値は既定のキーに戻す。区切り状態は保存せず、配置復元は従来と同じ `ManagerControl` と `ManagerDivider` の自動保存名で AppKit に任せる。
 - **ログイン時起動**　設定で明示的にオン・オフを押した場合だけ SMAppService の登録・解除を行う。設定を表示したとき、アプリがアクティブになったとき、変更後に [status](https://developer.apple.com/documentation/servicemanagement/smappservice/status-swift.property) を読み直す。未登録・有効・承認待ち・利用不可を区別し、単体バイナリでは操作を無効化する。
 
@@ -43,7 +43,7 @@
 | 候補 | 用途・判断 |
 | --- | --- |
 | [objc2](https://docs.rs/objc2/0.6.5/objc2/) + [objc2-app-kit](https://docs.rs/objc2-app-kit/0.3.2/objc2_app_kit/struct.NSStatusItem.html) + [objc2-foundation](https://docs.rs/objc2-foundation/0.3.2/objc2_foundation/) | 今回採用。Rust から NSApplication、NSStatusItem、NSMenu、NSTimer と Objective-C のアクションを扱える。必要な機能だけを有効にし、所有権とセレクタの整合性を呼び出し箇所で確認する |
-| [global-hotkey](https://docs.rs/global-hotkey/0.11.0/global_hotkey/) / [objc2-service-management](https://docs.rs/objc2-service-management/0.3.2/objc2_service_management/struct.SMAppService.html) | B で採用。前者はメインスレッドで通常のキーを登録し、競合を扱う。後者は SMAppService の実際の登録状態を UI に反映 |
+| [global-hotkey](https://docs.rs/global-hotkey/0.11.0/global_hotkey/) / [objc2-service-management](https://docs.rs/objc2-service-management/0.3.2/objc2_service_management/struct.SMAppService.html) | B で採用。前者はメインスレッドで通常のキーを登録し、登録エラーを扱う。後者は SMAppService の実際の登録状態を UI に反映 |
 | [core-graphics](https://docs.rs/crate/core-graphics/0.25.0/source/src/event.rs) / [objc2-core-graphics](https://docs.rs/objc2-core-graphics/0.3.2/objc2_core_graphics/struct.CGEvent.html) | C でウインドウ情報、座標、CGEvent を扱う候補。前者は Rust 向けラッパー、後者は objc2 系と合わせやすい。型・所有権の異なるバインディングの併用は避ける |
 | [accessibility](https://docs.rs/accessibility/0.2.0/accessibility/) / [accessibility-sys](https://docs.rs/accessibility-sys/0.2.0/accessibility_sys/) | C で AX の属性・アクションを試す。必要な API がラッパーにない場合は sys の最小範囲だけ包む。取得不可やタイムアウトを通常のエラーとして扱う |
 | [objc2-screen-capture-kit](https://docs.rs/objc2-screen-capture-kit/0.3.2/objc2_screen_capture_kit/) | C の任意のプレビュー機能。まず対象ウインドウが取得できるか試す。拒否・画面外・空画像に備え、名前での操作を残す |

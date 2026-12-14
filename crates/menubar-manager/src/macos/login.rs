@@ -39,7 +39,7 @@ impl Login {
             ),
             Self::Unbundled => ("利用するには .app から起動してください。", None),
             Self::Unavailable => (
-                "ログイン項目を取得できません。配置と署名を確認してください。",
+                "ログイン項目を取得できません。正式な署名（Developer ID）が必要な可能性があります。",
                 None,
             ),
         }

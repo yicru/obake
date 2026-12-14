@@ -31,7 +31,7 @@ impl Settings {
         let window = unsafe {
             let window = NSWindow::initWithContentRect_styleMask_backing_defer(
                 NSWindow::alloc(mtm),
-                rect(0., 0., 500., 464.),
+                rect(0., 0., 500., 488.),
                 NSWindowStyleMask::Titled | NSWindowStyleMask::Closable,
                 NSBackingStoreType::Buffered,
                 false,
@@ -65,14 +65,15 @@ impl Settings {
             button
         };
 
-        heading("メニューバーの並べ方", 422.);
+        heading("メニューバーの並べ方", 446.);
         label(
             "⌘ ドラッグで「隠す項目 → | → 残す項目 → MB」の順に並べます。\nMB のクリックで表示を切り替え、右クリックで設定を開けます。\n見えないときは外部画面で MB を右に移動してください。\nFinder でアプリを開き直すと通常幅に戻り、この画面が開きます。",
-            342.,
+            366.,
             78.,
         );
 
-        heading("表示を切り替えるショートカット", 310.);
+        heading("表示を切り替えるショートカット", 334.);
+        label("他アプリとの重複を検出できない場合があります。", 310., 22.);
         let popup = |x, width| {
             let popup = NSPopUpButton::initWithFrame_pullsDown(
                 NSPopUpButton::alloc(mtm),

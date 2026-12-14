@@ -193,9 +193,9 @@ pub fn run() -> Result<(), &'static str> {
     }
     let mtm = MainThreadMarker::new().ok_or("メインスレッドで起動してください")?;
     let app = NSApplication::sharedApplication(mtm);
-    if !app.setActivationPolicy(NSApplicationActivationPolicy::Accessory) {
-        return Err("常駐モードに切り替えられません");
-    }
+    let accessory = NSApplicationActivationPolicy::Accessory;
+    let changed = app.setActivationPolicy(accessory);
+    crate::check_accessory_mode(changed, app.activationPolicy() == accessory)?;
 
     let control = status_item(mtm, ns_string!("ManagerControl"), ns_string!("MB"))?;
     let divider = status_item(mtm, ns_string!("ManagerDivider"), ns_string!("|"))?;
