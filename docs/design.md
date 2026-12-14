@@ -1,6 +1,6 @@
-# 日常利用版の設計
+# obake の構成と復旧条件
 
-**最初の版は B 案を採用。** 利用者が自分で並べ、必要なときに呼び戻せる範囲を実装する。[先行試験](macos.md)で内蔵画面の切替と復帰を確認した。
+**最初の版は B 案を採用。** 利用者が自分で並べ、必要なときに呼び戻せる範囲を実装する。[旧 Rust 版の先行試験](legacy-rust.md)で内蔵画面の切替と復帰を確認した。
 
 | 案 | 何ができるか | 費用・限界 |
 | --- | --- | --- |
@@ -11,12 +11,12 @@
 ## 操作と復旧
 
 - **区切り**　左クリックとホットキーを同じ処理に集め、通常幅と 5,000 pt を切り替える。8,192 pt の要求が実機で 5,002 pt に制限されたため、実測値を超えない 5,000 pt に下げた。OS や画面を問わず成立する上限とはみなさない。操作状態を維持するため実験用のタイマーを廃止した。
-- **通常幅に戻す条件**　起動時、右クリックの「再表示」、設定を開くとき、Finder からの再オープン、画面構成の変更通知、終了時。通常幅に戻しても元々画面幅に収まらない項目は残り得る。
-- **キーの変更**　6 組の修飾キーと英字 A〜Z から選ぶ。既定は ⌃⌥⌘M。通常のキーを RegisterEventHotKey で登録する。全キーの傍受・メディアキー用のイベントタップは使わない。新規登録に成功してから保存して旧キーを解除する。登録エラー時は旧キーを残し、起動時に登録できなければ設定画面を開く。他アプリとの重複が登録エラーにならない場合があるため、設定画面には常に注意書きを出す。現在の登録 ID の押下だけを処理する。
+- **通常幅に戻す条件**　起動時、右クリックの「通常幅に戻す」、設定を開くとき、Finder からの再オープン、画面構成の変更通知、終了時。通常幅に戻しても元々画面幅に収まらない項目は残り得る。
+- **キーの変更**　6 組の修飾キーと英字 A〜Z から選ぶ。既定は ⌃⌥⌘M。通常のキーを RegisterEventHotKey で登録する。全キーの傍受・メディアキー用のイベントタップは使わない。新規登録に成功した場合だけ旧キーを解除し、新しいキーを保存する。登録エラー時は旧キーを残し、起動時に登録できなければ設定画面を開く。他アプリとの重複が登録エラーにならない場合があるため、設定画面には常に注意書きを出す。現在の登録 ID の押下だけを処理する。
 - **設定**　[UserDefaults](https://developer.apple.com/documentation/foundation/userdefaults) に保存するアプリ独自の値は `ToggleShortcut` と `HasSeenSetup` の 2 つ。無効な保存値は既定のキーに戻す。区切り状態は保存せず、配置復元は従来と同じ `ManagerControl` と `ManagerDivider` の自動保存名で AppKit に任せる。
 - **ログイン時起動**　設定で明示的にオン・オフを押した場合だけ SMAppService の登録・解除を行う。設定を表示したとき、アプリがアクティブになったとき、変更後に [status](https://developer.apple.com/documentation/servicemanagement/smappservice/status-swift.property) を読み直す。未登録・有効・承認待ち・利用不可を区別し、単体バイナリでは操作を無効化する。
 
-## ノッチで MB が見えない場合
+## ノッチでお化けの印が見えない場合
 
 | 案 | 判断 |
 | --- | --- |
@@ -24,9 +24,24 @@
 | 通知から案内を開く | 通知の許可や集中モードに依存するため不採用 |
 | **初回案内、登録済みキー、Finder からの再オープン** | **採用**。メニューバーをクリックできなくても、通常幅に戻して設定に入れる。案内と設定を同じウインドウにし、そこから終了もできる |
 
-項目を自動で移動させる機能は持たない。通常幅でも MB が見えなければ、表示領域の広い画面で利用者が ⌘ ドラッグで移す。項目別ルール、画面取得、別バー、外観の変更、非公開 API も対象外。[仕組みと権限](research.md)を参照。
+項目を自動で移動させる機能は持たない。通常幅でもお化けの印が見えなければ、表示領域の広い画面で利用者が ⌘ ドラッグで移す。項目別ルール、画面取得、別バー、外観の変更、非公開 API も対象外。[仕組みと権限](research.md)を参照。
 
-## 構成
+## Swift 版の構成
+
+[Swift Package](../Package.swift) は状態管理を担う。画面や API が必要な処理は [Xcode プロジェクト](../macos/obake.xcodeproj) に置く。常駐起動直後や Finder の再オープンでは SwiftUI の環境値を持つビューがないため、AppKit のデリゲートが NSWindowController と NSHostingController を保持し、ひとつの SwiftUI 設定画面を前面に出す。
+
+| 場所 | 責務 |
+| --- | --- |
+| [Session](../Sources/MenuBarCore/Session.swift) | 区切り幅と案内・設定・復旧の遷移。初回の試行中だけ、閉じる、最小化、非アクティブ化でも戻す |
+| [Shortcut](../Sources/MenuBarCore/Shortcut.swift) | 保存形式、登録の確定、現行 ID と押下・解放の照合 |
+| [Application](../macos/obake/Application.swift) | AppKit のメインスレッドで 2 個の NSStatusItem、NSMenu、ウインドウ、復旧経路を管理 |
+| [SettingsView](../macos/obake/SettingsView.swift) | SwiftUI の配置図、試行、1 枚の設定、復旧。文言は日本語を開発言語とし、SwiftUI のローカライズキーと `String(localized:)` から英語カタログを追加可能 |
+| [HotKeys](../macos/obake/HotKeys.swift) | Carbon の公開 API で通常キーだけを登録。旧キー解放の失敗は再起動を案内 |
+| [Preferences](../macos/obake/Preferences.swift) | UserDefaults と SMAppService。登録済みのキーと選択候補を区別 |
+
+表示名、実行ファイル名、CFBundleName は `obake`。Bundle ID は `com.github.yicru.menubar-manager` を維持し、旧版と同じ設定ドメインを参照する。切替状態は自動復元しない。`LSUIElement` と `LSMultipleInstancesProhibited` を有効にする。アドホック署名ではログイン項目の同一性や登録を保証できない。[実機試験](macos.md)では旧版と並行起動せず、同一環境で 1 本ずつ比較する。
+
+## 旧 Rust 版の構成と依存関係
 
 実行ファイルと純粋ロジックの 2 クレートを維持する。UI と OS 連携の利用者が同じアプリ内に限られるため、個別のモジュールに分けた。AppKit オブジェクトはメインスレッドで保持する。
 
@@ -38,7 +53,7 @@
 | [hotkeys](../crates/menubar-manager/src/macos/hotkeys.rs) | ホットキー登録、押下イベントと選好の読み書き |
 | [login](../crates/menubar-manager/src/macos/login.rs) | ログイン項目の状態確認と登録変更 |
 
-## ライブラリの選定
+### 旧版でのライブラリ選定
 
 | 候補 | 用途・判断 |
 | --- | --- |
@@ -48,7 +63,5 @@
 | [accessibility](https://docs.rs/accessibility/0.2.0/accessibility/) / [accessibility-sys](https://docs.rs/accessibility-sys/0.2.0/accessibility_sys/) | C で AX の属性・アクションを試す。必要な API がラッパーにない場合は sys の最小範囲だけ包む。取得不可やタイムアウトを通常のエラーとして扱う |
 | [objc2-screen-capture-kit](https://docs.rs/objc2-screen-capture-kit/0.3.2/objc2_screen_capture_kit/) | C の任意のプレビュー機能。まず対象ウインドウが取得できるか試す。拒否・画面外・空画像に備え、名前での操作を残す |
 | [Tauri 2](https://v2.tauri.app/learn/system-tray/) | 設定画面を Web UI で作る場合の候補。標準のトレイメニューに加え、幅制御や AX のネイティブ連携は個別に必要。現段階では導入しない |
-
-**Swift / Objective-C の追加ソースは現段階では不要。** Rust で AppKit の Objective-C ランタイムを利用している。将来 SwiftUI や Swift 専用 API を使う場合、または未対応の非同期コールバックを Rust で安全に表現しにくい場合に限り、薄いネイティブ層を検討する。C ABI で開始・停止・結果を受け渡し、ライフサイクルとスレッドをその層に閉じる。
 
 採用した直接依存は objc2 と objc2-foundation が MIT、objc2-app-kit と objc2-service-management が Zlib / Apache-2.0 / MIT のいずれか、global-hotkey が Apache-2.0 / MIT のいずれか。Apple Silicon 向けの間接依存 unicode-ident は MIT または Apache-2.0 に加えて Unicode-3.0 の条件がある。配布前に [Cargo.lock](../Cargo.lock) に従い間接依存も含めた著作権表示とライセンス本文を同梱する。

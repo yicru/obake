@@ -1,0 +1,21 @@
+{
+  "info": {
+    "author": "xcode",
+    "version": 1
+  },
+  "images": [
+    {
+      "idiom": "mac",
+      "scale": "1x",
+      "filename": "menubar-folded-18@1x.png"
+    },
+    {
+      "idiom": "mac",
+      "scale": "2x",
+      "filename": "menubar-folded-18@2x.png"
+    }
+  ],
+  "properties": {
+    "template-rendering-intent": "template"
+  }
+}

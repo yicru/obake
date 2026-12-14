@@ -14,6 +14,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  swift-linux:
+    runs-on: ubuntu-latest
+    container: swift:6.2.3-noble
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: swift --version
+      - run: swift test
+
+  # Keep checking the original implementation while comparing the two builds.
   linux:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -43,15 +55,8 @@ jobs:
           sw_vers
           test "$(uname -m)" = arm64
           xcrun --sdk macosx --show-sdk-version
-          xcrun --sdk macosx --find clang
-      - name: Set up Rust
-        run: |
-          rustup toolchain install stable --profile minimal --component clippy
-          rustup default stable
-          rustup target add aarch64-apple-darwin
-          rustc --version --verbose
-      - run: cargo check --workspace --all-targets --locked
-      - run: cargo test --workspace --locked
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Build and verify local app bundle
-        run: ./scripts/build-app.sh
+          xcodebuild -version
+          swift --version
+      - run: swift test
+      - name: Build, run XCTest and verify ad hoc signing
+        run: ./scripts/test-macos.sh

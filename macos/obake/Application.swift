@@ -1,0 +1,136 @@
+import AppKit
+import MenuBarCore
+import SwiftUI
+
+@main
+@MainActor
+enum Application {
+    static func main() {
+        let app = NSApplication.shared
+        let controller = AppController()
+        app.delegate = controller
+        withExtendedLifetime(controller) { app.run() }
+    }
+}
+
+@MainActor
+final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, ObservableObject {
+    @Published private(set) var session = Session() {
+        didSet { updateItems() }
+    }
+    let preferences = Preferences()
+
+    private let control = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private let separator = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private let menu = NSMenu()
+    private var settings: NSWindowController?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if NSApp.activationPolicy() != .accessory { NSApp.setActivationPolicy(.accessory) }
+        control.autosaveName = "ManagerControl"
+        separator.autosaveName = "ManagerDivider"
+        separator.button?.title = "|"
+        separator.button?.setAccessibilityLabel(String(localized: "obake の区切り"))
+        control.button?.target = self
+        control.button?.action = #selector(click(_:))
+        control.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        updateItems()
+        buildMenu()
+        preferences.start { [weak self] in self?.toggle() }
+        let defaults = UserDefaults.standard
+        if let page = session.initialPage(
+            hasSeenSetup: defaults.bool(forKey: "HasSeenSetup"),
+            hasShortcut: preferences.active != nil,
+            bundled: preferences.bundled
+        ) {
+            show(page)
+            defaults.set(true, forKey: "HasSeenSetup")
+        }
+    }
+
+    private func buildMenu() {
+        func add(_ title: String, _ action: Selector, _ key: String = "") {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
+        }
+        add(String(localized: "通常幅に戻す"), #selector(restore))
+        menu.addItem(.separator())
+        add(String(localized: "設定…"), #selector(openPreferences), ",")
+        add(String(localized: "並べ方を見る…"), #selector(openGuide))
+        add(String(localized: "アイコンが見えないとき…"), #selector(openRecovery))
+        menu.addItem(.separator())
+        add(String(localized: "終了"), #selector(quit), "q")
+    }
+
+    @objc private func click(_ sender: NSStatusBarButton) {
+        if let event = NSApp.currentEvent,
+           event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
+            NSMenu.popUpContextMenu(menu, with: event, for: sender)
+            return
+        }
+        toggle()
+    }
+
+    private func toggle() { session.toggle() }
+
+    private func updateItems() {
+        let folded = session.divider == .wide
+        separator.length = folded ? 5_000 : NSStatusItem.variableLength
+        let name = folded ? "menubar-folded" : "menubar-normal"
+        let mark = NSImage(named: NSImage.Name(name))
+        mark?.isTemplate = true
+        control.button?.image = mark
+        control.button?.setAccessibilityLabel(folded
+            ? String(localized: "obake、切り替えボタン、折りたたみ中")
+            : String(localized: "obake、切り替えボタン、通常幅"))
+        control.button?.toolTip = folded
+            ? String(localized: "クリックで通常幅に戻す。右クリックでメニュー")
+            : String(localized: "クリックで折りたたむ。右クリックでメニュー")
+    }
+
+    @objc func restore() { session.restore() }
+    @objc func openPreferences() { show(.settings) }
+    @objc func openGuide() { show(.arrange) }
+    @objc func openRecovery() { show(.recovery) }
+    @objc func quit() { NSApp.terminate(nil) }
+
+    func beginTrial() { session.show(.trial) }
+    func close() { settings?.close() }
+
+    // A status-only launch has no SwiftUI environment for openSettings.
+    // All entry points share this one window, including a Finder reopen.
+    private func show(_ page: Session.Page) {
+        session.show(page)
+        preferences.refreshLogin()
+        if settings == nil {
+            let root = SettingsView(app: self, preferences: preferences)
+            let window = NSWindow(contentViewController: NSHostingController(rootView: root))
+            window.title = String(localized: "obake の設定")
+            window.isReleasedWhenClosed = false
+            window.isRestorable = false
+            window.delegate = self
+            window.center()
+            settings = NSWindowController(window: window)
+        }
+        NSApp.activate()
+        if let window = settings?.window, window.isMiniaturized { window.deminiaturize(nil) }
+        settings?.showWindow(nil)
+        settings?.window?.makeKeyAndOrderFront(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) { session.close() }
+    func windowDidMiniaturize(_ notification: Notification) { session.interruptTrial() }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openPreferences()
+        return false
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) { preferences.refreshLogin() }
+    func applicationDidResignActive(_ notification: Notification) { session.interruptTrial() }
+    func applicationDidChangeScreenParameters(_ notification: Notification) { restore() }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        restore()
+        preferences.stop()
+    }
+}
