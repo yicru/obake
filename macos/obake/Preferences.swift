@@ -23,6 +23,7 @@ final class Preferences: ObservableObject {
     }
 
     var selection: Shortcut? { Shortcut(modifiers, letter) }
+    var canApply: Bool { selection != nil && selection != active }
 
     init() {
         let saved = UserDefaults.standard.string(forKey: Self.key) ?? ""
@@ -44,7 +45,7 @@ final class Preferences: ObservableObject {
     }
 
     func apply() {
-        guard let selection else { return }
+        guard canApply, let selection else { return }
         do {
             try keys.apply(selection)
             active = keys.active

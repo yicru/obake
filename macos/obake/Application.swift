@@ -28,12 +28,40 @@ enum Application {
     }
 }
 
+// The guide has no text field or other control guaranteed to own focus.
+// Handle a plain Escape within this window even when its scroll view has focus.
+private final class AppWindow: NSWindow {
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, event.charactersIgnoringModifiers == "\u{1b}",
+           event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]),
+           attachedSheet == nil, let controller = delegate as? AppController,
+           controller.session.page == .arrange || controller.session.page == .trial {
+            performClose(nil)
+            return
+        }
+        super.sendEvent(event)
+    }
+}
+
 @MainActor
-final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, ObservableObject {
-    @Published private(set) var session = Session() {
-        didSet { updateItems() }
+final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private(set) var session = Session() {
+        didSet {
+            updateItems()
+            // Supply the committed divider value to both the mark and the guide
+            // even when AppKit has just deactivated the hosting window.
+            if session.page != nil,
+               let host = settings?.window?.contentViewController as? NSHostingController<SettingsView> {
+                host.rootView = content
+                host.view.layoutSubtreeIfNeeded()
+            }
+        }
     }
     let preferences = Preferences()
+
+    private var content: SettingsView {
+        SettingsView(app: self, session: session, preferences: preferences)
+    }
 
     private let control = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let separator = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -125,8 +153,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, Ob
         session.show(page)
         preferences.refreshLogin()
         if settings == nil {
-            let root = SettingsView(app: self, preferences: preferences)
-            let window = NSWindow(contentViewController: NSHostingController(rootView: root))
+            let window = AppWindow(contentViewController: NSHostingController(rootView: content))
             window.isReleasedWhenClosed = false
             window.isRestorable = false
             window.delegate = self
@@ -149,7 +176,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, Ob
             guard let window, window.isVisible, !window.isMiniaturized else { return }
             NSApp.activate()
             window.makeKeyAndOrderFront(nil)
-            if !NSApp.isActive { window.orderFrontRegardless() }
+            if !NSApp.isActive {
+                NSRunningApplication.current.activate(options: [.activateAllWindows])
+                window.orderFrontRegardless()
+            }
         }
     }
 

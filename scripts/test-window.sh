@@ -12,6 +12,8 @@ swiftc -parse-as-library -D WINDOW_TEST -target arm64-apple-macosx26.0 \
     -I "$bin/Modules" "$bin"/MenuBarCore.build/*.o macos/obake/*.swift scripts/WindowTests.swift \
     -o "$app/Contents/MacOS/obake"
 codesign --force --sign - "$app"
+# Start with an ordinary Finder window in front, as in the manual test.
+open -a Finder "$work"
 open -W --stdout "$work/result.log" --stderr "$work/stderr.log" "$app"
 cat "$work/result.log"
 # open reports launch success, independently of the exit status of the app.

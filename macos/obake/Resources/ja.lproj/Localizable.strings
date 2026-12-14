@@ -22,7 +22,7 @@
 "shortcut.letter" = "英字";
 "shortcut.apply" = "適用";
 "shortcut.reset" = "初期値に戻す";
-"shortcut.conflicts" = "他のアプリと重複しても登録できる場合があります。両方で動作を試してください。";
+"shortcut.conflicts" = "同じキーを使う他のアプリが、警告なしに反応しなくなることがあります。その場合は別の組み合わせを選んでください。";
 "settings.restoreHint" = "設定を開くと通常幅に戻ります。";
 "login.title" = "ログイン時に起動";
 "login.approval" = "ログイン時の起動は承認待ちです。「一般」の「ログイン項目と機能拡張」で許可してください。";

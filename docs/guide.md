@@ -11,13 +11,15 @@ Hold ⌘ while dragging each movable menu bar icon into position. From left to r
 | Solid | Widens the divider to push the icons on its left out of view |
 | Outline | Returns the divider to its usual width |
 
+During the trial, press Escape to show all icons and close the guide. Switching to another app restores the divider and leaves the guide open.
+
 Outside the guided trial, icons stay hidden until you bring them back or the divider resets. Opening Settings, opening a help screen, or changing the display configuration resets the divider. obake always starts with the divider at its usual width.
 
 ## Change the keyboard shortcut
 
-Right-click the ghost and choose **Settings…**. Under **Keyboard Shortcut**, select a modifier combination and a letter, then click **Apply**. **Reset to Default** selects ⌃⌥⌘M in the pickers. Click **Apply** to make the change.
+Right-click the ghost and choose **Settings…**. Under **Keyboard Shortcut**, select a modifier combination and a letter, then click **Apply**. **Reset to Default** selects ⌃⌥⌘M in the pickers. **Apply** is available only when the selection differs from the active shortcut.
 
-If registration fails, the previous shortcut stays active. Another app can sometimes respond to the same shortcut even after a successful change. Try the shortcut in both apps. If neither works as expected, choose a different combination. The keys follow the physical positions on a US keyboard.
+If registration fails, the previous shortcut stays active. A successful registration can still prevent another app from receiving the same shortcut. macOS may give no warning. Test both apps and choose a different combination if either stops responding. The keys follow the physical positions on a US keyboard.
 
 ## Open at login
 

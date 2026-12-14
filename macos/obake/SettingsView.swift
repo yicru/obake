@@ -4,14 +4,16 @@ import ServiceManagement
 import SwiftUI
 
 struct SettingsView: View {
-    @ObservedObject var app: AppController
+    let app: AppController
+    let session: Session
     @ObservedObject var preferences: Preferences
 
-    private var folded: Bool { app.session.divider == .wide }
+    private var folded: Bool { session.divider == .wide }
+    var trialTitle: LocalizedStringKey { folded ? "trial.question" : "trial.restored" }
 
     var body: some View {
         VStack(spacing: 0) {
-            switch app.session.page {
+            switch session.page {
             case .arrange, .trial:
                 guide
             case .recovery:
@@ -72,7 +74,8 @@ struct SettingsView: View {
                         .labelsHidden().frame(width: 70)
                         Button("shortcut.apply", action: preferences.apply)
                             .buttonStyle(.borderedProminent)
-                            .disabled(preferences.selection == preferences.active)
+                            .tint(preferences.canApply ? Color.accentColor : Color.gray)
+                            .disabled(!preferences.canApply)
                         Spacer()
                         Button("shortcut.reset", action: preferences.resetSelection)
                             .buttonStyle(.link)
@@ -129,7 +132,7 @@ struct SettingsView: View {
     }
 
     private var guide: some View {
-        let tried = app.session.page == .trial
+        let tried = session.page == .trial
         return VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: 14) {
@@ -137,11 +140,10 @@ struct SettingsView: View {
                         .resizable().frame(width: 58, height: 58)
                         .accessibilityHidden(true)
                     if tried {
+                        Text(trialTitle).font(.title2.bold())
                         if folded {
-                            Text("trial.question").font(.title2.bold())
                             Text("trial.check")
                         } else {
-                            Text("trial.restored").font(.title2.bold())
                             Text("trial.next")
                         }
                         status

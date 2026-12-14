@@ -22,7 +22,7 @@
 "shortcut.letter" = "Letter";
 "shortcut.apply" = "Apply";
 "shortcut.reset" = "Reset to Default";
-"shortcut.conflicts" = "Another app may use the same shortcut. Try it in both apps after you apply it.";
+"shortcut.conflicts" = "If another app uses the same shortcut, it may stop responding to it without warning. Choose a different combination if that happens.";
 "settings.restoreHint" = "Opening Settings resets the divider.";
 "login.title" = "Open at Login";
 "login.approval" = "Allow obake to open at login in System Settings under General → Login Items & Extensions.";
