@@ -1,12 +1,16 @@
 # obake
 
-**メニューバーで、いつも使うものを右に。** 左の項目はお化けの印をクリックして畳み、もう一度クリックして呼び戻します。Apple Silicon の macOS 26 向けに SwiftUI と AppKit で作った検証版です。
+[日本語](README.ja.md)
 
-![obake の印とメニューバーを囲む網点の波](brand/hero.png)
+**Hide menu bar icons. Bring them back with a click.** Drag the icons you use less often to the left of a divider. Click the ghost to tuck them away, then click again to show them.
 
-## Mac で試す
+![obake and a wave of colorful dots flowing from a Mac menu bar](brand/mv-01/readme-1920x1080.png)
 
-Apple Silicon Mac に Command Line Tools 26.5 以降を用意し、リポジトリのルートで実行します。Xcode 本体は不要です。未導入なら `xcode-select --install` でインストールできます。旧版と他のメニューバー管理アプリは先に終了してください。
+obake runs on Apple silicon Macs with macOS 26. It changes the width of its own divider and leaves the arrangement up to you. It needs no Accessibility, Screen Recording, or Input Monitoring access. The app follows your Mac’s language settings and supports English and Japanese.
+
+## Try the preview
+
+Install Apple’s Command Line Tools 26.5 or later with `xcode-select --install` if needed. You can build with the standalone tools. Quit other menu bar managers, including the [legacy Rust version](crates), then run these commands from the repository root.
 
 ```sh
 swift test
@@ -14,30 +18,25 @@ swift test
 open build/obake.app
 ```
 
-[ビルドスクリプト](scripts/build-app-clt.sh) は arm64 の Release 版にアドホック署名し、画像と日本語リソースの読み込みを確認します。公証済みの配布版はありません。
+The first test run with the standalone tools downloads Swift Testing and SwiftSyntax. The [build script](scripts/build-app-clt.sh) creates an ad hoc signed arm64 release build and checks the icons and both translations. There’s no notarized download yet.
 
-1. **並べる**　⌘ を押しながら、動かせる項目をひとつ縦線の左へドラッグします。左から「隠す項目 → 縦線 → 残す項目 → お化けの印」の順です。
-2. **一度試す**　初回案内で「切り替えを試す」を押し、左の項目がどう変わるか見ます。印が塗りなら通常幅、中抜きなら折りたたみ中です。
-3. **戻す**　「通常幅に戻して完了」を押します。日常はクリックまたは **⌃⌥⌘M**（Control + Option + Command + M）で切り替えます。時間で自動的に戻ることはありません。
+1. **Arrange.** Hold ⌘ and drag one movable icon to the left of the vertical divider. Keep the ghost on the right, alongside the icons you want to see all the time.
+2. **Try it.** Click **Try It** in the setup window. The ghost changes from solid to an outline. Check which icons disappeared.
+3. **Bring them back.** Click **Show All and Finish**. From now on, click the ghost or press **⌃⌥⌘M** (Control + Option + Command + M) to toggle the icons.
 
-右クリックか Control＋クリックで「通常幅に戻す」「設定…」「並べ方を見る…」「アイコンが見えないとき…」「終了」を開けます。初回案内は「あとで」を選んでも再開できます。
+Right-click or Control-click the ghost for **Show All**, **Settings…**, **How to Arrange…**, **Can’t See the Icon?**, and **Quit obake**. Choose **How to Arrange…** to repeat the setup.
 
-## 印が見えないとき
+## Can’t see the ghost?
 
-**Finder で起動中の同じ obake.app をもう一度開きます。** 区切りを通常幅に戻して設定を開きます。「通常幅に戻す」は何度押しても安全です。設定から終了もできます。
+**Reopen the same obake.app in Finder.** This resets the divider and opens Settings. From there you can also quit obake.
 
-通常幅でも場所が足りなければ、Finder を前面にする、表示領域を広げる、外部画面で縦線と印を ⌘ ドラッグして右へ寄せる、の順で試してください。obake が変更するのは自分の区切り幅だけです。ノッチの裏の項目は自動で移動できません。アクセシビリティ、画面収録、入力監視の許可は求めません。
+If the menu bar is still crowded, switch to Finder, choose **More Space** in Displays, or try an external display. Hold ⌘ and drag the divider and ghost farther right. Icons may still sit behind the camera housing if they don’t fit at the normal divider width.
 
-## 設定と制限
+See the [user guide](docs/guide.md) for keyboard shortcuts, login items, and migration from the Rust version.
 
-- **ショートカット**　修飾キーと英字を選び「適用」を押します。「初期値に戻す」は候補を既定値に戻します。登録エラーなら元のキーを維持します。登録に成功しても他のアプリと重複する場合があるので、両方で試してください。
-- **ログイン時に起動**　任意です。obake.app を「アプリケーション」に置いてから設定でオンにします。承認待ちならシステム設定で許可します。旧版の検証用署名では状態を取得できない例がありました。手動起動は引き続き使えます。
-- **旧版からの移行**　Bundle ID、キー設定、初回案内の既読状態、配置の保存名を引き継ぎます。旧版と同時に起動しないでください。
+## Development
 
-## 開発と検証
-
-- [Mac 実機試験と CI](docs/macos.md)　Swift 版の画面とログイン動作は実機試験待ちです。上の画像はイメージです。[印の2状態とアプリアイコンの見本](brand/README.md)もあります。
-- [構成と復旧条件](docs/design.md) ／ [機能比較・権限・配布](docs/research.md)
-- 比較用に [Xcode プロジェクト](macos/obake.xcodeproj) と共有 Scheme `obake` も残しています。
-- [MenuBarCore](Sources/MenuBarCore) は外部依存のない Swift Package です。Linux でも Swift 6.0 以降の `swift test` で確認できます。
-- [旧 Rust 版](crates) は比較用に残しています。比較元は `de87550`。テストは `cargo test --workspace --locked`、旧版のビルドと実測は[旧試験記録](docs/legacy-rust.md)を参照してください。
+- [MenuBarCore](Sources/MenuBarCore) contains the shared Swift code. Run `swift test` on Linux with Swift 6 or later for the eight core tests. macOS adds a ninth test covering 156 physical key combinations.
+- The [SwiftUI and AppKit app](macos/obake) shares its sources and [artwork](brand/README.md) with the [Xcode project](macos/obake.xcodeproj). CI exercises both build paths. The image above is an illustration. On-device checks for the Swift UI and login behavior are pending.
+- The [Mac test plan](docs/macos.md), [design notes](docs/design.md), and [research](docs/research.md) are in Japanese.
+- The [legacy Rust implementation](crates) remains available for comparison with commit `de87550`. Run `cargo test --workspace --locked` or read the [original Mac test results](docs/legacy-rust.md) in Japanese.

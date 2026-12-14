@@ -1,38 +1,53 @@
-# obake のブランド素材
+# obake artwork
 
-![上段がロゴ、下段は左からマーク2種、印の明暗と2状態、アプリアイコン](preview.png)
+![The obake lockup, two marks, both menu bar states on light and dark backgrounds, and the app icon](preview.png)
 
-Gemini v4 の #04「ずらしホロ影＋直線裾」（`e5bfaf4:docs/brand-gemini-v4/02-offset-prism/`）を基に、選定した小文字のロゴの比率に合わせて描き直しました。頭は円弧、目は傾けた同寸の楕円、裾は水平です。書体に依存しないよう、文字もパスにしています。
+The ghost has a circular crown, two matching oval eyes and a straight hem. The geometry follows concept 04 from `e5bfaf4` in `docs/brand-gemini-v4/02-offset-prism/`. The lowercase wordmark uses outlines, so it needs no installed font.
 
-| SVG 原稿 | 使い方 |
+| Master | Use |
 | --- | --- |
-| [mark.svg](mark.svg) ／ [mark-flat.svg](mark-flat.svg) | 暗い背景に載せる白いマーク。ホロ影あり／なし |
-| [lockup.svg](lockup.svg) | お化けと小文字の obake。背景は透明 |
-| [menubar-normal.svg](menubar-normal.svg) ／ [menubar-folded.svg](menubar-folded.svg) | 通常幅は塗り、折りたたみ中は輪郭。2つの目はどちらにも残す。18 × 18 pt、輪郭は約 1.5 pt |
-| [icon.svg](icon.svg) | macOS 用の正方形。黒の背景と前景グループを分離。角丸と光沢を描き込まない |
+| [mark.svg](mark.svg) and [mark-flat.svg](mark-flat.svg) | White ghost on a dark background, with or without the offset shadow |
+| [lockup.svg](lockup.svg) | Ghost and lowercase obake on a transparent background |
+| [menubar-normal.svg](menubar-normal.svg) and [menubar-folded.svg](menubar-folded.svg) | Solid when expanded and outlined when collapsed. Both are 18 × 18 pt with two eyes. The outline is about 1.5 pt wide. |
+| [icon.svg](icon.svg) | Square app icon with separate background and foreground groups. macOS handles the corners and surface finish. |
 
-地と目は **#08080A**、本体と文字は **#FFFFFF**。ホロ影は本体を 142 × 154 の座標上で右に 12、下に 12 ずらした一層です。ぼかしなしの線形グラデーションを (38, 90) から (103, 147) に向けています。
+The background and eyes use **#08080A**. The ghost and lettering use **#FFFFFF**. One shadow sits 12 units to the right and 12 units below the ghost in a 142 × 154 view box. A linear gradient runs from (38, 90) to (103, 147) with no blur.
 
-| 位置 | 0% | 27% | 49% | 74% | 100% |
+| Position | 0% | 27% | 49% | 74% | 100% |
 | --- | --- | --- | --- | --- | --- |
 | sRGB | `#9CFBDF` | `#9BE4FF` | `#C0AFFF` | `#FFADD8` | `#FFE4A5` |
 
-## README と配布ページ用の画像
+## App assets
 
-[ヒーロー画像](hero.png)（1920 × 1080）と[網点のロゴ](lockup-halftone.png)（1200 × 480）は、`5174918` の `docs/brand-gemini-dither` にあるウェーブ 02 とロゴ 04 を基にしたものです。網点の間隔と半径を調整し、波と影の格子を 45° にそろえました。白い本体と文字には SVG 原稿を使っています。[メニューバーの図](hero-bar.svg)はヒーロー用のイラストです。
+All app sizes use flat artwork. The `fill` on `id="icon-shadow"` in [icon.svg](icon.svg) controls the app icon’s shadow independently of the other artwork. The [asset catalog](../macos/obake/Assets.xcassets) contains 1× and 2× PNGs for 16, 32, 128, 256 and 512 pt app icons. Both menu bar states use 18 and 36 px masks with transparency. AppKit tints the masks through `NSImage.isTemplate`.
 
-![網点のウェーブとロゴ](hero.png)
+Xcode compiles the catalog. The [Command Line Tools build](../scripts/build-app-clt.sh) uses the same PNGs to create an ICNS file and two pairs of template images. Neither build requires Python.
 
-## アプリへの反映
-
-アプリアイコンとメニューバーの印は全サイズでディザなしです。アイコンの影色は [icon.svg](icon.svg) の `id="icon-shadow"` の `fill` だけで指定します。`url(#prism)` を単色の色コードに置き換えて再生成すると、アプリの全サイズと見本に反映されます。ロゴやヒーロー画像の影色は独立しています。
-
-
-[Asset Catalog](../macos/obake/Assets.xcassets) に PNG を収録しています。AppIcon は 16、32、128、256、512 pt を各 1x・2x、印は 18 px と 36 px です。印は透明地に黒いマスク。テンプレート指定と `NSImage.isTemplate` で明るさと選択色を OS に任せます。
-
-SVG を変更したらリポジトリのルートで以下を実行し、見本と各サイズの差分を確認します。Python と Cairo を使うのは画像の再生成時だけです。
+To regenerate the app images, preview sheet and [alternate halftone lockup](lockup-halftone.png), install Cairo and run the following from the repository root.
 
 ```sh
 uv run --no-project --with cairosvg==2.9.1 --with pillow==13.0.0 python brand/render.py
 uv run --no-project --with cairosvg==2.9.1 --with pillow==13.0.0 python brand/generate_dither_assets.py
+```
+
+## MV-01 · 45° halftone wave
+
+![obake above a wave of dots with the line “Hide menu bar icons. Bring them back with a click.”](mv-01/ogp-1200x630.png)
+
+The [generator](generate_mv01.py) adapts MV-01 from `78bbb3f` in `docs/brand-mv-01/scripts/generate_mv01.py`. The [source images](mv-01/sources) come from the same commit’s `docs/brand-shadow-variants/patterns/01-rainbow-current-*.png`. The wave uses a 45° grid of circular dots and four colors, in order from lavender to pink.
+
+| Position | 0% | 34% | 68% | 100% |
+| --- | --- | --- | --- | --- |
+| sRGB | `#C4A1FF` | `#8BE4FF` | `#9BF6D1` | `#FFC2D9` |
+
+- [Clean hero](mv-01/hero-1920x1080.png) leaves space for live text.
+- [README hero](mv-01/readme-1920x1080.png) includes the English headline and subheading.
+- [Landing page mockup](mv-01/hero-1920x1080-copy.png) shows the proposed “Download for macOS” button. The preview currently builds from source.
+- [Social card](mv-01/ogp-1200x630.png) uses a separate 1200 × 630 layout.
+
+The English text uses Inter. The small menu bar clock uses DejaVu Sans Bold, available in the `fonts-dejavu-core` package on Ubuntu. With that font installed, run these commands at the repository root.
+
+```sh
+curl -fL 'https://raw.githubusercontent.com/google/fonts/e1d6480102fed30739fead0faee463101f892c8f/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf' -o /tmp/obake-inter.ttf
+uv run --no-project --with numpy==2.5.5 --with pillow==13.0.0 python brand/generate_mv01.py /tmp/obake-inter.ttf
 ```
