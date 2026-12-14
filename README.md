@@ -130,4 +130,4 @@ The standalone build and the [Xcode project](macos/obake.xcodeproj) use the same
 
 The name *obake* (おばけ) means “ghost” in Japanese. The [artwork](brand/README.md) pairs Archivo by Omnibus-Type with Inter by Rasmus Andersson. Both fonts use the [SIL Open Font License 1.1](brand/README.md#typography).
 
-This repository does not specify a license for the app.
+obake is licensed under the [MIT License](LICENSE).
