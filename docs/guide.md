@@ -19,7 +19,11 @@ Outside the guided trial, icons stay hidden until you bring them back or the div
 
 Right-click the ghost and choose **Settings…**. Under **Keyboard Shortcut**, select a modifier combination and a letter, then click **Apply**. **Reset to Default** selects ⌃⌥⌘M in the pickers. **Apply** is available only when the selection differs from the active shortcut.
 
-If registration fails, the previous shortcut stays active. A successful registration can still prevent another app from receiving the same shortcut. macOS may give no warning. Test both apps and choose a different combination if either stops responding. The keys follow the physical positions on a US keyboard.
+Settings warns if the selected keys match an enabled system shortcut reported by macOS. Check **System Settings → Keyboard → Keyboard Shortcuts** or use the suggested combination. **Select** only changes the pickers. Click **Apply** to register the shortcut. If registration fails, the previous registration and saved choice stay unchanged. The keys follow the physical positions on a US keyboard.
+
+To test the **Registered** shortcut, press it with Settings open. The icons should toggle and **Last received** should show the current time. Clicking the ghost also toggles the icons but leaves that time unchanged. The time clears when you change the registration or quit obake.
+
+macOS can accept the same shortcut for more than one app. obake can’t see all other apps’ shortcuts or guarantee that a suggestion is free. If the time doesn’t update or the other app stops responding, choose another combination and test both apps again. If you can’t reach the ghost, reopen the same obake.app in Finder to get back to Settings.
 
 ## Open at login
 

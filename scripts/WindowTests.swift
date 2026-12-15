@@ -55,6 +55,13 @@ enum WindowTests {
         preferences.resetSelection()
         preferences.apply()
         guard preferences.active == Shortcut(), !preferences.canApply else { fail("Default still pending") }
+        guard let system = preferences.systemShortcuts else { fail("Cannot read system shortcuts") }
+        if let suggestion = preferences.suggestion {
+            preferences.select(suggestion)
+            guard preferences.active == Shortcut(), preferences.selection == suggestion,
+                  preferences.canApply, !system.contains(suggestion)
+            else { fail("Suggestion changed the registration or picked a system shortcut") }
+        }
         preferences.letter = "K"
         guard preferences.canApply else { fail("Edited shortcut did not enable Apply") }
         preferences.apply()

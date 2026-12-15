@@ -22,7 +22,7 @@ swift test
 open build/obake.app
 ```
 
-- CLT 26.5 では初回に Sparkle、Swift Testing、SwiftSyntax を取得する。コンパイルだけで終了していないか、`swift test` の末尾で Swift Testing の 11 件（状態管理 8 件、移行 2 件、156 通りの物理キー割り当て 1 件）の成功を確認する。
+- CLT 26.5 では初回に Sparkle、Swift Testing、SwiftSyntax を取得する。コンパイルだけで終了していないか、`swift test` の末尾で Swift Testing の両スイート（MenuBarCoreTests と HotKeyTests）の成功を確認する。
 - [ビルドスクリプト](../scripts/build-app-clt.sh) は `swift build -c release --arch arm64` で実行ファイルを作成する。同じ画像原稿から `iconutil` で AppIcon.icns を作り、テンプレート PNG 2 種の 1x・2x、英語と日本語の Localizable.strings、Info.plist を同梱する。Asset Catalog のコンパイルは不要。
 - [共通検証](../scripts/verify-app.sh) で Bundle ID、名前、常駐・単一起動、arm64、アドホック署名、18 pt の画像 2 種、既定言語 en、英語と日本語のキーと書式の一致を検査する。署名のログは `Signature=adhoc`。Developer ID 署名や公証は行わない。
 - ログイン試験では事前に終了し、Finder で既存アプリを上書きせずに「アプリケーション」に配置する。以降は同じ場所の .app を使う。
@@ -71,6 +71,16 @@ swift --version
 - **印**　明暗、1x・2x、選択時、コントラストを上げた状態で[見本](../brand/README.md)と比較。18 pt、通常時は塗り、折りたたみ中は中抜き。目と輪郭がつぶれず、色が OS に追従するか確認する。Tab 移動と VoiceOver の状態読み上げも確認する。
 - **報告**　head SHA、機種、OS ビルド、CLT・Swift・SDK、画面と倍率、署名、各行の実測、合否、再現手順、環境を戻した結果を添える。初回・試行・メニュー・設定・復旧・印 2 状態の画像は、個人情報が写らず既存の権限で撮れる場合に限る。
 
+### 04〜06 の追加試験　ショートカットの重複と復旧
+
+英語・日本語で試す。専用ユーザーで、変更前のキーと有効状態を控える。誤操作を避けるため、重複の試験には取り消し可能な操作を使う。
+
+1. お化けの印を右クリック →「設定…」。登録済みの ⌃⌥⌘M を数秒あけて 2 回押す。切り替えと「最終受信／Last received」の時刻を確認する。印のクリックやキーの長押し中には時刻が更新され続けない。
+2. 「システム設定」→「キーボード」→「キーボードショートカット」で、未使用のシステム機能（例：Mission Control の「デスクトップを表示」）に ⌃⌥⌘O を一時設定する。obake で同じ組み合わせを選び、適用前に警告が出ることを確認する。その機能を無効にして obake に戻ると警告が消える。元の設定に戻す。
+3. 別のテスト用アプリと同じキーを、obake が先・後の両順で登録する。登録結果と、押したときの両アプリの反応・最終受信時刻を別々に記録する。警告なしで別アプリだけが反応した場合は時刻が変わらない。後から登録した側が必ず受け取るとは限らない。
+4. 可能なら別プロセスで同じキーを Carbon の排他指定で先に登録する。変更時に「使用中」と出たら元の登録・保存値が残ること、保存キーを占有して再起動すると「未登録」と設定への入口が出ることを確認する。エラーを再現できなければ未試験とする。
+5. キーが効かない状態から右クリック →「設定…」、または Finder で同じアプリを再度開く。別候補を選んだだけでは登録は変わらず、「適用」後に受信時刻が消え、新キーで更新される。両アプリが各自のキーで反応することを確認し、別アプリの割り当てを戻す。「初期値に戻す」→「適用」後に再起動し、⌃⌥⌘M を確認する。
+
 ## 5. CI の範囲
 
 [GitHub Actions](../.github/workflows/ci.yml) は main 宛て PR と main への反映時に実行する。CLT ジョブでは専用のランナー上で [テスト用バンドル](../scripts/test-window.sh) を別の Bundle ID で作成し、`open` で起動する。[WindowTests](../scripts/WindowTests.swift) で、アクティブ状態、キーウインドウ、画面に合うタイトル、非アクティブ通知後の案内、Esc、適用の可否、再オープンを確認する。普段の `swift test` では画面を出さない。実機の Finder 操作やログイン項目の変更は手動で確認する。
@@ -79,7 +89,7 @@ swift --version
 | --- | --- |
 | `macos-clt` | macOS 26 ARM64。開発ツールのパスを CLT に固定し、`swift test` でスイートの実行結果を必須とし、第 2 節のスクリプトで署名とリソースを検証 |
 | `macos` | Xcode の比較用。共有 Scheme `obake` で [test-macos.sh](../scripts/test-macos.sh) が Debug ビルド・Swift Testing・アプリ検証を実行 |
-| `swift-linux` | Swift 6.2.3 の `swift test` で共通 10 件を実行 |
+| `swift-linux` | Swift 6.2.3 の `swift test` で設定移行と候補の除外条件を含む共通テストを実行 |
 | `linux` | 旧 Rust 版の整形・check・テスト・Clippy |
 
 [Release](../.github/workflows/release.yml) のドライランは PR と手動実行で [ZIP と更新情報](release.md)を検証する。

@@ -4,8 +4,8 @@ import MenuBarCore
 import ServiceManagement
 import Sparkle
 
-func formatted(_ key: String.LocalizationValue, _ value: CVarArg) -> String {
-    String.localizedStringWithFormat(String(localized: key), value)
+func formatted(_ key: String.LocalizationValue, _ values: CVarArg...) -> String {
+    String(format: String(localized: key), locale: .current, arguments: values)
 }
 
 @MainActor
@@ -16,6 +16,9 @@ final class Preferences: ObservableObject {
     @Published var letter: Character
     @Published private(set) var active: Shortcut?
     @Published private(set) var shortcutError: String?
+    @Published private(set) var systemShortcuts: Set<Shortcut>?
+    @Published private(set) var lastShortcutPress: Date?
+    private var rejected = Set<Shortcut>()
     @Published private(set) var login: SMAppService.Status?
     @Published private(set) var loginError: String?
 
@@ -30,6 +33,9 @@ final class Preferences: ObservableObject {
 
     var selection: Shortcut? { Shortcut(modifiers, letter) }
     var canApply: Bool { selection != nil && selection != active }
+    var suggestion: Shortcut? {
+        selection?.alternative(active: active, excluding: rejected.union(systemShortcuts ?? []))
+    }
 
     init() {
         let saved = UserDefaults.standard.string(forKey: Self.key) ?? ""
@@ -39,31 +45,48 @@ final class Preferences: ObservableObject {
     }
 
     func start(toggle: @escaping () -> Void) {
-        keys.toggle = toggle
+        keys.toggle = { [weak self] in
+            self?.lastShortcutPress = Date()
+            toggle()
+        }
         apply()
     }
 
     func stop() { keys.stop() }
 
-    func resetSelection() {
-        modifiers = Shortcut().modifiers
-        letter = Shortcut().letter
+    func refreshSystemShortcuts() {
+        systemShortcuts = HotKeys.systemShortcuts()
     }
+
+    func select(_ shortcut: Shortcut) {
+        modifiers = shortcut.modifiers
+        letter = shortcut.letter
+    }
+
+    func resetSelection() { select(Shortcut()) }
 
     func apply() {
         guard canApply, let selection else { return }
+        refreshSystemShortcuts()
         do {
             try keys.apply(selection)
             active = keys.active
+            lastShortcutPress = nil
+            rejected.remove(selection)
             UserDefaults.standard.set(selection.value, forKey: Self.key)
             shortcutError = keys.failedToRelease
                 ? String(localized: "shortcut.releaseError")
                 : nil
         } catch {
-            let code = (error as? HotKeys.Failure)?.status ?? -1
-            shortcutError = active == nil
-                ? formatted("shortcut.startError", code)
-                : formatted("shortcut.changeError", code)
+            rejected.insert(selection)
+            let failure = error as? HotKeys.Failure
+            if failure?.alreadyRegistered == true {
+                shortcutError = formatted("shortcut.busy", selection.label)
+            } else if active == nil {
+                shortcutError = formatted("shortcut.startError", selection.label, failure?.status ?? -1)
+            } else {
+                shortcutError = formatted("shortcut.changeError", selection.label, failure?.status ?? -1)
+            }
         }
     }
 

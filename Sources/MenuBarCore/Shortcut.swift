@@ -43,6 +43,18 @@ public struct Shortcut: Hashable, Sendable {
               saved[split...].count == 2, let letter = saved.last else { return nil }
         self.init(modifiers, letter)
     }
+
+    /// Prefer the same three modifiers as the default, without probing other apps
+    /// by registering keys. A suggestion is only a candidate for the pickers.
+    public func alternative(active: Shortcut?, excluding unavailable: Set<Shortcut>) -> Shortcut? {
+        for letter in "OBKM" + String(Self.letters) {
+            guard let candidate = Shortcut(.controlOptionCommand, letter),
+                  candidate != self, candidate != active,
+                  !unavailable.contains(candidate) else { continue }
+            return candidate
+        }
+        return nil
+    }
 }
 
 public struct Shortcuts: Sendable {
