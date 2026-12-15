@@ -7,3 +7,7 @@
 /DerivedData/
 xcuserdata/
 /build/
+
+# Local Developer ID and App Store Connect exports
+*.p12
+*.p8

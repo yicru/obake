@@ -7,8 +7,11 @@ bundle_id="$(awk '/^OBAKE_BUNDLE_ID / { print $3 }' "$(dirname "$0")/../macos/ob
 test -n "$bundle_id"
 test "$(plutil -extract CFBundleIdentifier raw "$plist")" = "$bundle_id"
 test -x "$app/Contents/Frameworks/Sparkle.framework/Sparkle"
-otool -L "$app/Contents/MacOS/obake" | grep -F '@rpath/Sparkle.framework/'
-otool -l "$app/Contents/MacOS/obake" | grep -F 'path @executable_path/../Frameworks '
+# Xcode Debug links dependencies into a dylib behind a launcher stub.
+linked="$app/Contents/MacOS/obake"
+if [[ -f $linked.debug.dylib ]]; then linked="$linked.debug.dylib"; fi
+otool -L "$linked" | grep -F '@rpath/Sparkle.framework/'
+otool -l "$linked" | grep -F 'path @executable_path/../Frameworks '
 test "$(plutil -extract SURequireSignedFeed raw "$plist")" = true
 test "$(plutil -extract SURequireFeedBundleIdentifier raw "$plist")" = true
 test "$(plutil -extract SUVerifyUpdateBeforeExtraction raw "$plist")" = true
