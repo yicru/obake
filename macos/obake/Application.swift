@@ -1,5 +1,6 @@
 import AppKit
 import MenuBarCore
+import Sparkle
 import SwiftUI
 
 /// AppKit resolves the same name from compiled assets or loose PNG/@2x pairs.
@@ -21,6 +22,9 @@ enum MenuMark {
 @MainActor
 enum Application {
     static func main() {
+        if Bundle.main.bundleURL.pathExtension == "app" {
+            LegacyPreferences.migrate()
+        }
         let app = NSApplication.shared
         let controller = AppController()
         app.delegate = controller
@@ -109,6 +113,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         add(String(localized: "menu.arrange"), #selector(openGuide))
         add(String(localized: "menu.recovery"), #selector(openRecovery))
         menu.addItem(.separator())
+        if let updates = preferences.updates {
+            // Sparkle validates the item and disables it during an update.
+            menu.addItem(withTitle: String(localized: "menu.updates"),
+                         action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)),
+                         keyEquivalent: "").target = updates
+        }
         add(String(localized: "menu.quit"), #selector(quit), "q")
         commands.addItem(withTitle: String(localized: "menu.close"),
                          action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")

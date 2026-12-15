@@ -6,6 +6,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		2A026AF1436224DAB95A2D03 /* Sparkle in Frameworks */ = { isa = PBXBuildFile; productRef = 2A026AF1436224DAB95A2D02 /* Sparkle */; };
 		A8D22738EA6207D98D7E41D0 /* Application.swift in Sources */ = { isa = PBXBuildFile; fileRef = B39BBDFAE593E266A69B98B0 /* Application.swift */; };
 		CD3F2978BA72AC975D69F3BC /* HotKeys.swift in Sources */ = { isa = PBXBuildFile; fileRef = 84F0311F8FFA3162A14E1D39 /* HotKeys.swift */; };
 		E21238A4A40E829CA09A8EA1 /* Preferences.swift in Sources */ = { isa = PBXBuildFile; fileRef = 6EAEBFB3A7659F9B7C359ADC /* Preferences.swift */; };
@@ -20,6 +21,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		2A026AF1436224DAB95A2D04 /* obake.xcconfig */ = { isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = obake.xcconfig; sourceTree = "<group>"; };
 		28AAD1477D5182D66D4B03B3 /* Assets.xcassets */ = { isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B39BBDFAE593E266A69B98B0 /* Application.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Application.swift; sourceTree = "<group>"; };
 		84F0311F8FFA3162A14E1D39 /* HotKeys.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotKeys.swift; sourceTree = "<group>"; };
@@ -35,7 +37,7 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		3D3CC18069473BC26EBBCF9D /* Frameworks */ = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (603E7708AD4D67629FA70576 /* MenuBarCore in Frameworks */,); runOnlyForDeploymentPostprocessing = 0; };
+		3D3CC18069473BC26EBBCF9D /* Frameworks */ = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (2A026AF1436224DAB95A2D03 /* Sparkle in Frameworks */, 603E7708AD4D67629FA70576 /* MenuBarCore in Frameworks */,); runOnlyForDeploymentPostprocessing = 0; };
 		4C55C92272D0858DB14A98B8 /* Frameworks */ = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (7F96AA86FF82D3B788D6028B /* MenuBarCore in Frameworks */,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 
@@ -74,6 +76,7 @@
 		8D39E4C30594FF9191E25469 /* Sources */ = {
 			isa = PBXGroup;
 			children = (
+				2A026AF1436224DAB95A2D04 /* obake.xcconfig */,
 				4A5B5759A67AE8F36DB8E09A /* obake */,
 				AF2FE42487CA284123DFDE1E /* Tests */,
 				C8C696C613C8A51E0449BCA5 /* MenuBarCoreTests.swift */,
@@ -97,6 +100,7 @@
 			dependencies = ();
 			name = obake;
 			packageProductDependencies = (
+				2A026AF1436224DAB95A2D02 /* Sparkle */,
 				D458110CD11CD5725858A446 /* MenuBarCore */,
 			);
 			productName = obake;
@@ -141,6 +145,7 @@
 			);
 			mainGroup = 8D39E4C30594FF9191E25469 /* Sources */;
 			packageReferences = (
+				2A026AF1436224DAB95A2D01 /* XCRemoteSwiftPackageReference "Sparkle" */,
 				94A0426E8D3203DA5468CCF0 /* XCLocalSwiftPackageReference ".." */,
 			);
 			productRefGroup = 0120EDA677CAB5FD065D8098 /* Products */;
@@ -180,11 +185,9 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				PRODUCT_BUNDLE_IDENTIFIER = "com.github.yicru.menubar-manager";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(OBAKE_BUNDLE_ID)";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				INFOPLIST_FILE = obake/Info.plist;
-				CURRENT_PROJECT_VERSION = 2;
-				MARKETING_VERSION = 0.2.0;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 			};
 			name = Debug;
@@ -193,11 +196,9 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				PRODUCT_BUNDLE_IDENTIFIER = "com.github.yicru.menubar-manager";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(OBAKE_BUNDLE_ID)";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				INFOPLIST_FILE = obake/Info.plist;
-				CURRENT_PROJECT_VERSION = 2;
-				MARKETING_VERSION = 0.2.0;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 			};
 			name = Release;
@@ -206,7 +207,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				PRODUCT_BUNDLE_IDENTIFIER = "com.github.yicru.menubar-manager.tests";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(OBAKE_BUNDLE_ID).tests";
 				GENERATE_INFOPLIST_FILE = YES;
 			};
 			name = Debug;
@@ -215,13 +216,14 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				PRODUCT_BUNDLE_IDENTIFIER = "com.github.yicru.menubar-manager.tests";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(OBAKE_BUNDLE_ID).tests";
 				GENERATE_INFOPLIST_FILE = YES;
 			};
 			name = Release;
 		};
 		BFD315016DE16320F7E2120C /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 2A026AF1436224DAB95A2D04 /* obake.xcconfig */;
 			buildSettings = {
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_IDENTITY = "-";
@@ -239,6 +241,7 @@
 		};
 		1D8C0C6B1D22EA8C7669B263 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 2A026AF1436224DAB95A2D04 /* obake.xcconfig */;
 			buildSettings = {
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_IDENTITY = "-";
@@ -288,7 +291,16 @@
 		94A0426E8D3203DA5468CCF0 /* XCLocalSwiftPackageReference ".." */ = { isa = XCLocalSwiftPackageReference; relativePath = ".."; };
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		2A026AF1436224DAB95A2D01 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = { kind = exactVersion; version = 2.11.0; };
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
+		2A026AF1436224DAB95A2D02 /* Sparkle */ = { isa = XCSwiftPackageProductDependency; package = 2A026AF1436224DAB95A2D01 /* XCRemoteSwiftPackageReference "Sparkle" */; productName = Sparkle; };
 		D458110CD11CD5725858A446 /* MenuBarCore */ = { isa = XCSwiftPackageProductDependency; package = 94A0426E8D3203DA5468CCF0 /* XCLocalSwiftPackageReference ".." */; productName = MenuBarCore; };
 		899FC9DC40BD552E2E6F1ADF /* MenuBarCore */ = { isa = XCSwiftPackageProductDependency; package = 94A0426E8D3203DA5468CCF0 /* XCLocalSwiftPackageReference ".." */; productName = MenuBarCore; };
 /* End XCSwiftPackageProductDependency section */

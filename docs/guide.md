@@ -1,6 +1,6 @@
 # Using obake
 
-[Build and launch the preview](../README.md#install) on an Apple silicon Mac running macOS 26. Look for the ghost in the menu bar. obake has no Dock icon.
+[Install obake](../README.md#install) on an Apple silicon Mac running macOS 26. Look for the ghost in the menu bar. obake has no Dock icon.
 
 ## Put the divider in place
 
@@ -27,6 +27,10 @@ Quit obake, move obake.app to Applications, then open it again from there. In **
 
 Login items may be unavailable with an ad hoc signature. You can still open the app manually. To stop automatic launches, turn off **Open at Login** or choose **Remove Login Item** if approval is pending.
 
+## Updates
+
+Right-click the ghost and select **Check for Updates…**. Automatic checks are off by default. To turn them on, open **Settings…** and enable **Automatically Check for Updates**. Sparkle checks GitHub for a new version and verifies the signed update.
+
 ## Recover missing icons
 
 - **If the ghost is visible**, right-click it and select **Show All**. You can repeat this safely.
@@ -37,4 +41,6 @@ obake can only resize its own divider. You control where other apps’ icons go.
 
 ## Coming from the Rust preview
 
-Quit the old version before launching the Swift build. They share the bundle identifier, saved shortcut, setup history, and menu bar position names. If you’ve already seen the setup window, right-click the ghost and choose **How to Arrange…** to open it again. Check the position of both items and try your saved shortcut.
+These steps also apply to earlier Swift previews. Turn off **Open at Login** in the old copy and quit it before installing the new one. In **System Settings → General → Login Items & Extensions**, remove any leftover login entry for the old copy. Enable login again in the new app if desired.
+
+The bundle identifier has changed. On first launch obake copies your shortcut, setup history and any saved positions for its two menu bar items. Existing settings in the new app take priority. The old preferences are left in place. If you’ve already seen the setup window, right-click the ghost and choose **How to Arrange…** to open it again. Check the position of both items and try your saved shortcut.

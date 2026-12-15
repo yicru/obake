@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="#install"><strong>Build on Mac</strong></a> ·
+  <a href="#install"><strong>Install</strong></a> ·
   <a href="#how-it-works">Demo</a> ·
   <a href="docs/guide.md">Guide</a> ·
   <a href="README.ja.md">日本語</a>
@@ -52,7 +52,17 @@ Right-click or Control-click the ghost to open its menu. Choose **How to Arrange
 
 ## Install
 
-Build this preview on an **Apple silicon Mac running macOS 26**. Apple’s **Command Line Tools 26.5 or later** are enough. Run `xcode-select --install` if you don’t have them.
+Requires an **Apple silicon Mac running macOS 26**.
+
+### [Download](https://github.com/yicru/obake/releases/latest)
+
+Once the first release is available, download `obake-<version>-arm64.zip`, unzip it and move **obake.app** to Applications. Quit any [older copy](docs/guide.md#coming-from-the-rust-preview) first. Open obake and look for the ghost in the menu bar.
+
+Right-click the ghost and choose **Check for Updates…**. To check automatically, turn on **Automatically Check for Updates** in **Settings…**.
+
+### Build from source
+
+Apple’s **Command Line Tools 26.5 or later** are enough. Run `xcode-select --install` if you don’t have them.
 
 1. Quit other menu bar managers, including the [Rust preview](docs/guide.md#coming-from-the-rust-preview).
 2. [Download the source ZIP](https://github.com/yicru/obake/archive/refs/heads/main.zip) and unzip it, or clone this repository.
@@ -64,7 +74,7 @@ swift test
 open build/obake.app
 ```
 
-The first test run with the standalone tools downloads Swift Testing and SwiftSyntax. The [build script](scripts/build-app-clt.sh) creates an ad hoc signed arm64 app and [checks its signature, icons and translations](scripts/verify-app.sh). Look for the ghost in the menu bar. obake has no Dock icon.
+The first test run with the standalone tools downloads Sparkle, Swift Testing and SwiftSyntax. The [build script](scripts/build-app-clt.sh) creates an ad hoc signed arm64 app and [checks its signature, icons and translations](scripts/verify-app.sh). Look for the ghost in the menu bar. obake has no Dock icon.
 
 ## Shortcuts
 
@@ -82,7 +92,7 @@ To change **Control + Option + Command + M**, right-click the ghost, choose **Se
 
 obake needs **no Accessibility, Screen Recording or Input Monitoring access**. It [resizes its own divider](macos/obake/Application.swift) and [registers your shortcut with macOS](macos/obake/HotKeys.swift). It never needs to capture the menu bar or read what you type.
 
-The app saves your shortcut and whether you’ve seen the welcome window in local preferences. AppKit remembers the positions of the ghost and divider.
+The app saves your shortcut and whether you’ve seen the welcome window in local preferences. AppKit remembers the positions of the ghost and divider. Update checks contact GitHub via [Sparkle](https://sparkle-project.org/). Automatic checks are off by default.
 
 ## FAQ & troubleshooting
 
@@ -116,13 +126,14 @@ macOS can register the same shortcut without warning you about a conflict. [Choo
 
 ## Roadmap
 
-- [ ] Sign with Developer ID and notarize a downloadable build.
+- [x] Add [release automation](docs/release.md) and signed Sparkle updates.
+- [ ] Publish the first Developer ID signed, notarized ZIP and test an upgrade on a second Mac.
 - [ ] Verify login item approval, relaunch and removal on a Mac.
 - [ ] Check crowded menu bars, display changes and recovery with the [Mac test plan](docs/macos.md) (Japanese).
 
 ## Development
 
-The standalone build and the [Xcode project](macos/obake.xcodeproj) use the same [SwiftUI and AppKit sources](macos/obake) and [Swift core](Sources/MenuBarCore). Run `swift test` with Swift 6 or later on Linux for the eight core tests. macOS adds a test covering 156 shortcut combinations. [CI](.github/workflows/ci.yml) also checks both Mac build paths and the [legacy Rust implementation](crates).
+The standalone build and the [Xcode project](macos/obake.xcodeproj) use the same [SwiftUI and AppKit sources](macos/obake) and [Swift core](Sources/MenuBarCore). Run `swift test` with Swift 6 or later on Linux for the core and preference migration tests. macOS adds a test covering 156 shortcut combinations. [CI](.github/workflows/ci.yml) also checks both Mac build paths and the [legacy Rust implementation](crates).
 
 [Design notes](docs/design.md) · [Research](docs/research.md) · [Rust test results](docs/legacy-rust.md) (Japanese)
 
@@ -130,4 +141,4 @@ The standalone build and the [Xcode project](macos/obake.xcodeproj) use the same
 
 The name *obake* (おばけ) means “ghost” in Japanese. The [artwork](brand/README.md) pairs Archivo by Omnibus-Type with Inter by Rasmus Andersson. Both fonts use the [SIL Open Font License 1.1](brand/README.md#typography).
 
-obake is licensed under the [MIT License](LICENSE).
+obake is licensed under the [MIT License](LICENSE). The Mac app bundles [Sparkle and its third-party notices](https://github.com/sparkle-project/Sparkle/blob/2.11.0/LICENSE).

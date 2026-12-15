@@ -2,6 +2,7 @@
 "menu.settings" = "Settings…";
 "menu.arrange" = "How to Arrange…";
 "menu.recovery" = "Can’t See the Icon?";
+"menu.updates" = "Check for Updates…";
 "menu.quit" = "Quit obake";
 "menu.close" = "Close";
 "window.welcome" = "Welcome to obake";
@@ -14,6 +15,7 @@
 "status.tip.normal" = "Click to hide icons. Right-click for options.";
 "status.folded" = "Collapsed";
 "status.normal" = "Expanded";
+"settings.updates" = "Automatically Check for Updates";
 "settings.arrange" = "How to Arrange";
 "settings.recovery" = "Missing Icons?";
 "shortcut.title" = "Keyboard Shortcut";

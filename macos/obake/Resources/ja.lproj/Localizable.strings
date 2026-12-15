@@ -2,6 +2,7 @@
 "menu.settings" = "設定…";
 "menu.arrange" = "並べ方を見る…";
 "menu.recovery" = "アイコンが見えないとき…";
+"menu.updates" = "アップデートを確認…";
 "menu.quit" = "終了";
 "menu.close" = "閉じる";
 "window.welcome" = "obake へようこそ";
@@ -14,6 +15,7 @@
 "status.tip.normal" = "クリックで折りたたむ。右クリックでメニュー";
 "status.folded" = "折りたたみ中";
 "status.normal" = "区切りは通常幅です";
+"settings.updates" = "アップデートを自動で確認";
 "settings.arrange" = "並べ方を見る";
 "settings.recovery" = "見えないとき";
 "shortcut.title" = "表示を切り替えるキー";
