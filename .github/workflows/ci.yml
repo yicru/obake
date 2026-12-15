@@ -58,12 +58,13 @@ jobs:
           test "$(xcrun --find swift)" = "$DEVELOPER_DIR/usr/bin/swift"
           xcrun --sdk macosx --show-sdk-version
           swift --version
-      - name: Run both suites with Swift Testing
+      - name: Run all suites with Swift Testing
         shell: bash
         run: |
           swift test 2>&1 | tee "$RUNNER_TEMP/swift-test.log"
           grep -Fq 'Suite MenuBarCoreTests passed' "$RUNNER_TEMP/swift-test.log"
           grep -Fq 'Suite HotKeyTests passed' "$RUNNER_TEMP/swift-test.log"
+          grep -Fq 'Suite LoginTests passed' "$RUNNER_TEMP/swift-test.log"
       - run: ./scripts/build-app-clt.sh
       - name: Exercise the accessory window in the runner session
         timeout-minutes: 3
