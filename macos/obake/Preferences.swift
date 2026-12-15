@@ -4,8 +4,8 @@ import MenuBarCore
 import ServiceManagement
 import Sparkle
 
-func formatted(_ key: String.LocalizationValue, _ value: CVarArg) -> String {
-    String.localizedStringWithFormat(String(localized: key), value)
+func formatted(_ key: String.LocalizationValue, _ values: CVarArg...) -> String {
+    String(format: String(localized: key), locale: .current, arguments: values)
 }
 
 @MainActor
@@ -15,7 +15,10 @@ final class Preferences: ObservableObject {
     @Published var modifiers: Shortcut.Modifiers
     @Published var letter: Character
     @Published private(set) var active: Shortcut?
-    @Published private(set) var shortcutError: String?
+    @Published private var registrationFailure: (shortcut: Shortcut, message: String)?
+    @Published private(set) var systemShortcuts: Set<Shortcut>?
+    @Published private(set) var lastShortcutPress: Date?
+    private var rejected = Set<Shortcut>()
     @Published private(set) var login: SMAppService.Status?
     @Published private(set) var loginError: String?
 
@@ -30,6 +33,20 @@ final class Preferences: ObservableObject {
 
     var selection: Shortcut? { Shortcut(modifiers, letter) }
     var canApply: Bool { selection != nil && selection != active }
+    var shortcutError: String? {
+        if let registrationFailure, registrationFailure.shortcut == selection {
+            return registrationFailure.message
+        }
+        // Failure to release the previous binding is independent of the pickers.
+        return keys.failedToRelease ? String(localized: "shortcut.releaseError") : nil
+    }
+    var systemConflict: Shortcut? {
+        guard let selection, systemShortcuts?.contains(selection) == true else { return nil }
+        return selection
+    }
+    var suggestion: Shortcut? {
+        selection?.alternative(active: active, excluding: rejected.union(systemShortcuts ?? []))
+    }
 
     init() {
         let saved = UserDefaults.standard.string(forKey: Self.key) ?? ""
@@ -39,32 +56,53 @@ final class Preferences: ObservableObject {
     }
 
     func start(toggle: @escaping () -> Void) {
-        keys.toggle = toggle
+        keys.toggle = { [weak self] in
+            self?.lastShortcutPress = Date()
+            toggle()
+        }
         apply()
     }
 
     func stop() { keys.stop() }
 
-    func resetSelection() {
-        modifiers = Shortcut().modifiers
-        letter = Shortcut().letter
+    func updateSystemShortcuts(_ shortcuts: Set<Shortcut>?) {
+        if systemShortcuts != shortcuts { systemShortcuts = shortcuts }
     }
+
+    func select(_ shortcut: Shortcut) {
+        modifiers = shortcut.modifiers
+        letter = shortcut.letter
+    }
+
+    func resetSelection() { select(Shortcut()) }
 
     func apply() {
         guard canApply, let selection else { return }
+        updateSystemShortcuts(HotKeys.systemShortcuts())
         do {
             try keys.apply(selection)
             active = keys.active
+            lastShortcutPress = nil
+            rejected.remove(selection)
             UserDefaults.standard.set(selection.value, forKey: Self.key)
-            shortcutError = keys.failedToRelease
-                ? String(localized: "shortcut.releaseError")
-                : nil
+            registrationFailure = nil
         } catch {
-            let code = (error as? HotKeys.Failure)?.status ?? -1
-            shortcutError = active == nil
-                ? formatted("shortcut.startError", code)
-                : formatted("shortcut.changeError", code)
+            recordRegistrationFailure(error, for: selection)
         }
+    }
+
+    func recordRegistrationFailure(_ error: Error, for shortcut: Shortcut) {
+        rejected.insert(shortcut)
+        let failure = error as? HotKeys.Failure
+        let message: String
+        if failure?.alreadyRegistered == true {
+            message = formatted("shortcut.busy", shortcut.label)
+        } else if active == nil {
+            message = formatted("shortcut.startError", shortcut.label, failure?.status ?? -1)
+        } else {
+            message = formatted("shortcut.changeError", shortcut.label, failure?.status ?? -1)
+        }
+        registrationFailure = (shortcut, message)
     }
 
     func refreshLogin() {

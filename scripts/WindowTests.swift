@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import MenuBarCore
 import SwiftUI
 
@@ -26,6 +27,8 @@ enum WindowTests {
             controller.openPreferences()
             checkTitle(window, "window.settings")
             checkApply(controller.preferences)
+            checkSelectionWarnings()
+            await checkLiveShortcutRefresh(controller, window)
             controller.openGuide()
             checkTitle(window, "window.welcome")
             controller.beginTrial()
@@ -51,10 +54,60 @@ enum WindowTests {
         Application.main()
     }
 
+    static func checkSelectionWarnings() {
+        // Simulate a startup collision without taking over another app's keys.
+        let preferences = Preferences()
+        preferences.resetSelection()
+        let busy = HotKeys.Failure(status: OSStatus(eventHotKeyExistsErr))
+        preferences.recordRegistrationFailure(busy, for: Shortcut())
+        guard let suggestion = preferences.suggestion, preferences.active == nil,
+              preferences.shortcutError == formatted("shortcut.busy", Shortcut().label)
+        else { fail("Missing warning for the unregistered shortcut") }
+        preferences.updateSystemShortcuts([suggestion])
+        preferences.select(suggestion)
+        guard preferences.active == nil, preferences.canApply, preferences.shortcutError == nil,
+              preferences.systemConflict == suggestion
+        else { fail("Selecting a suggestion did not switch warnings before Apply") }
+        preferences.resetSelection()
+        guard preferences.shortcutError != nil, preferences.systemConflict == nil
+        else { fail("Reset did not restore the warning for the failed shortcut") }
+        preferences.modifiers = .controlCommand
+        guard preferences.shortcutError == nil else { fail("Old warning after editing modifiers") }
+    }
+
+    static func checkLiveShortcutRefresh(_ controller: AppController, _ window: NSWindow) async {
+        let preferences = controller.preferences
+        // Leave the real system settings untouched. Seed a stale snapshot twice
+        // so one refresh on opening or activating the window cannot pass.
+        for _ in 0..<2 {
+            guard let actual = HotKeys.systemShortcuts(), let selection = preferences.selection else {
+                fail("Cannot inspect system shortcuts")
+            }
+            var stale = actual
+            stale.formSymmetricDifference([selection])
+            preferences.updateSystemShortcuts(stale)
+            let deadline = Date(timeIntervalSinceNow: 6)
+            while preferences.systemShortcuts != actual, Date() < deadline {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            guard NSApp.isActive, window.isKeyWindow, controller.session.page == .settings,
+                  preferences.systemShortcuts == actual,
+                  (preferences.systemConflict != nil) == actual.contains(selection)
+            else { fail("System warning did not refresh while Settings stayed in front") }
+        }
+    }
+
     static func checkApply(_ preferences: Preferences) {
         preferences.resetSelection()
         preferences.apply()
         guard preferences.active == Shortcut(), !preferences.canApply else { fail("Default still pending") }
+        guard let system = preferences.systemShortcuts else { fail("Cannot read system shortcuts") }
+        if let suggestion = preferences.suggestion {
+            preferences.select(suggestion)
+            guard preferences.active == Shortcut(), preferences.selection == suggestion,
+                  preferences.canApply, !system.contains(suggestion)
+            else { fail("Suggestion changed the registration or picked a system shortcut") }
+        }
         preferences.letter = "K"
         guard preferences.canApply else { fail("Edited shortcut did not enable Apply") }
         preferences.apply()

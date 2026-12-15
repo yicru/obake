@@ -81,9 +81,7 @@ struct SettingsView: View {
                         Button("shortcut.reset", action: preferences.resetSelection)
                             .buttonStyle(.link)
                     }
-                    if let error = preferences.shortcutError { warning(error) }
-                    Text("shortcut.conflicts")
-                        .font(.callout).foregroundStyle(.secondary)
+                    shortcutHelp
                 }
                 Section {
                     login
@@ -102,6 +100,38 @@ struct SettingsView: View {
                 quitButton
             }
             .padding()
+        }
+    }
+
+    @ViewBuilder private var shortcutHelp: some View {
+        if let error = preferences.shortcutError { warning(error) }
+        if let conflict = preferences.systemConflict {
+            warning(formatted("shortcut.systemConflict", conflict.label))
+        } else if preferences.systemShortcuts == nil {
+            warning(String(localized: "shortcut.systemUnavailable"))
+        }
+        if let active = preferences.active {
+            HStack {
+                Text(verbatim: formatted("shortcut.test", active.label))
+                Spacer()
+                if let press = preferences.lastShortcutPress {
+                    let time = press.formatted(date: .omitted, time: .standard)
+                    Text(verbatim: formatted("shortcut.received", time)).monospacedDigit()
+                } else {
+                    Text("shortcut.waiting").foregroundStyle(.secondary)
+                }
+            }
+        }
+        VStack(alignment: .leading, spacing: 6) {
+            Text("shortcut.conflicts")
+                .font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let suggestion = preferences.suggestion {
+                Button(formatted("shortcut.suggest", suggestion.label)) {
+                    preferences.select(suggestion)
+                }
+                .buttonStyle(.link)
+            }
         }
     }
 
@@ -167,8 +197,8 @@ struct SettingsView: View {
                     }
                     if let error = preferences.shortcutError {
                         warning(error)
-                        Button("guide.setShortcut", action: app.openPreferences)
                     }
+                    Button("guide.setShortcut", action: app.openPreferences)
                     Button("menu.recovery", action: app.openRecovery)
                         .buttonStyle(.link)
                 }

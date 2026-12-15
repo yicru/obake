@@ -48,6 +48,14 @@ Bartender は内部実装を公開していない。公式サポートで確認�
 - [NSScreen.safeAreaInsets](https://developer.apple.com/documentation/appkit/nsscreen/safeareainsets) と [auxiliaryTopRightArea](https://developer.apple.com/documentation/appkit/nsscreen/auxiliarytoprightarea-gr2n) はカメラを避ける領域の手掛かり。[Thaw の幅計算](https://github.com/thaw-app/Thaw/blob/2.1.0/Thaw/MenuBar/MenuBarItems/MenuBarItemManager/MenuBarItemManager+NotchOverflow.swift#L14-L60)のように実際の項目幅も必要。下段の独自パネルは別 UI であり、アイコン画像を描いても元のメニューは動かない。名前検索・選択対象の再確認・実行まで別途設計する。
 - 通常キーの組み合わせは [Thaw のホットキー登録](https://github.com/thaw-app/Thaw/blob/2.1.0/Thaw/Hotkeys/HotkeyRegistry.swift#L168-L195)と同種の RegisterEventHotKey を候補にする。[global-hotkey 0.11.0 の macOS 実装](https://docs.rs/crate/global-hotkey/0.11.0/source/src/platform_impl/macos/mod.rs)ではメディアキーが別のイベントタップ経路。初版は通常キーのみとし、競合時に別の組み合わせを選べるようにする。全キーの監視は避ける。
 
+### Swift 版のショートカット重複（2026-12-15）
+
+[HotKeys.swift](../macos/obake/HotKeys.swift) は `RegisterEventHotKey` に `kEventHotKeyExclusive` を指定する。[CarbonEvents.h の仕様](https://github.com/phracker/MacOSX-SDKs/blob/master/MacOSX11.3.sdk/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/Headers/CarbonEvents.h#L15404-L15490)では、別プロセスが同じ組み合わせを排他登録済みなら `eventHotKeyExistsErr`（−9878）が返る。このエラーだけを「使用中」と扱う。ほかのエラーはコードを表示する。実機では登録が成功しても後から登録したアプリだけが反応する例があった。常に後勝ちとは限らず、登録の成功だけで配信先は分からない。
+
+[CopySymbolicHotKeys](https://github.com/phracker/MacOSX-SDKs/blob/master/MacOSX11.3.sdk/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/Headers/CarbonEvents.h#L15555-L15601) から得た有効なシステムショートカットの仮想キーコードと修飾キーを照合する。機能名、アプリ固有のメニュー設定、他社アプリの登録一覧や後からの横取りは取得できない。従って警告は参考情報とし、登録や既存設定を自動で変更しない。起動時の合成入力はほかのアプリの操作を実行し得るうえ、その後の競合も判定できない。代わりに、登録済みキーの押下を実際に受信した時刻だけを設定に表示する。入力監視や時刻の保存は行わない。
+
+**既定は ⌃⌥⌘M を維持する。** [Ice 0.11.12](https://github.com/jordanbaird/Ice/blob/0.11.12/Ice/Settings/SettingsManagers/HotkeySettingsManager.swift#L9-L44) は初期状態では割り当てなし（[GPLv3](https://github.com/jordanbaird/Ice/blob/0.11.12/LICENSE)、設定の確認のみ）。[Raycast の公式ガイド](https://manual.raycast.com/keyboard-shortcuts)では Mac の起動キーは ⌘Space で変更可能。[Bartender 6](https://www.macbartender.com/Bartender6/) はカスタムキー対応を明記しているが、同じ既定値を使うとの記載は確認できなかった。固定の重複を避けられる根拠がなく、既存の操作を変える利点は小さい。個別の割り当てには設定の別候補と[両方のアプリでの試験](macos.md)で対応する。
+
 ## OS ごとの判断
 
 | macOS | 根拠と扱い |

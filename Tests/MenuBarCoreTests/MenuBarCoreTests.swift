@@ -37,6 +37,28 @@ struct MenuBarCoreTests {
         #expect(Shortcut(.controlOption, "1") == nil)
     }
 
+    @Test func suggestionSkipsTheSelectionRegistrationAndKnownConflicts() throws {
+        let selected = try #require(Shortcut(.controlOptionCommand, "O"))
+        let active = try #require(Shortcut(.controlOptionCommand, "B"))
+        let system = try #require(Shortcut(.controlOptionCommand, "K"))
+        let rejected = Shortcut()
+        let suggestion = try #require(selected.alternative(active: active, excluding: [system, rejected]))
+        #expect(suggestion.modifiers == .controlOptionCommand)
+        #expect(![selected, active, system, rejected].contains(suggestion))
+        #expect(Shortcut(saved: suggestion.value) == suggestion)
+    }
+
+    @Test func suggestionMatchesEntireCombinationsAndCanRunOut() throws {
+        let selected = Shortcut()
+        let otherModifiers = try #require(Shortcut(.controlShift, "O"))
+        let all = Set(Shortcut.letters.compactMap { Shortcut(.controlOptionCommand, $0) })
+        let available = try #require(Shortcut(.controlOptionCommand, "O"))
+        let excluded = all.subtracting([available]).union([otherModifiers])
+        #expect(selected.alternative(active: nil, excluding: excluded) == available)
+        #expect(selected.alternative(active: available, excluding: excluded) == nil)
+        #expect(selected.alternative(active: nil, excluding: all) == nil)
+    }
+
     @Test func failedRegistrationPreservesThePreviousBinding() throws {
         enum Failure: Error { case busy }
         var keys = Shortcuts()

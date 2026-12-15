@@ -118,9 +118,11 @@ Quit obake, move **obake.app** to Applications and launch it from there. Turn on
 </details>
 
 <details>
-<summary><strong>Why did another app’s shortcut stop working?</strong></summary>
+<summary><strong>Why did the shortcut stop working in obake or another app?</strong></summary>
 
-macOS can register the same shortcut without warning you about a conflict. [Choose another combination](docs/guide.md#change-the-keyboard-shortcut) and test both apps. If registration fails, obake keeps the previous shortcut.
+Right-click the ghost and choose **Settings…**, or reopen the same **obake.app** in Finder. Press the registered shortcut. **Last received** updates only when obake gets the key press.
+
+Settings warns about matching macOS shortcuts and registration errors. If a change fails, obake keeps the previous registration. Another app can still take the same shortcut without a warning. [Select a different combination](docs/guide.md#change-the-keyboard-shortcut), click **Apply** and test both apps. **Reset to Default** selects ⌃⌥⌘M.
 
 </details>
 
@@ -133,7 +135,7 @@ macOS can register the same shortcut without warning you about a conflict. [Choo
 
 ## Development
 
-The standalone build and the [Xcode project](macos/obake.xcodeproj) use the same [SwiftUI and AppKit sources](macos/obake) and [Swift core](Sources/MenuBarCore). Run `swift test` with Swift 6 or later on Linux for the core and preference migration tests. macOS adds a test covering 156 shortcut combinations. [CI](.github/workflows/ci.yml) also checks both Mac build paths and the [legacy Rust implementation](crates).
+The standalone build and the [Xcode project](macos/obake.xcodeproj) use the same [SwiftUI and AppKit sources](macos/obake) and [Swift core](Sources/MenuBarCore). Run `swift test` with Swift 6 or later on Linux for the core and preference migration tests. macOS adds tests for all 156 shortcut combinations, system shortcuts and registration errors. [CI](.github/workflows/ci.yml) also checks both Mac build paths and the [legacy Rust implementation](crates).
 
 [Design notes](docs/design.md) · [Research](docs/research.md) · [Rust test results](docs/legacy-rust.md) (Japanese)
 
