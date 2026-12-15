@@ -33,8 +33,13 @@ fi
 umask 077
 work="$(mktemp -d /tmp/obake-release.XXXXXXXX)"
 keychain="$work/signing.keychain-db"
+restore_search=(security list-keychains -d user -s)
+remove_keychain() {
+    "${restore_search[@]}" || return 1
+    security delete-keychain "$keychain"
+}
 cleanup() {
-    if [[ -e $keychain ]]; then security delete-keychain "$keychain" || true; fi
+    if [[ -e $keychain ]]; then remove_keychain || echo "Check keychain cleanup." >&2; fi
     rm -rf "$work"
 }
 trap cleanup EXIT
@@ -69,7 +74,14 @@ else
     password="${password//\"/\\\"}"
     kc_password="$(openssl rand -hex 32)"
     printf '%s' "$DEVELOPER_ID_P12_BASE64" | base64 -D > "$work/identity.p12"
+    # codesign still needs the keychain in the search list even with --keychain.
+    # Save each quoted path as one argument, including paths containing spaces.
+    security list-keychains -d user | sed -E 's/^[[:space:]]*"(.*)"$/\1/' > "$work/keychains"
+    while IFS= read -r path; do
+        restore_search+=("$path")
+    done < "$work/keychains"
     printf 'create-keychain -p %s %s\n' "$kc_password" "$keychain" | security -i
+    "${restore_search[@]}" "$(realpath "$keychain")"
     security set-keychain-settings -lut 3600 "$keychain"
     printf 'unlock-keychain -p %s %s\n' "$kc_password" "$keychain" | security -i
     printf 'import %s -k %s -P "%s" -T /usr/bin/codesign\n' "$work/identity.p12" "$keychain" "$password" |
@@ -94,6 +106,7 @@ codesign --verify --deep --strict "$app"
 codesign --display --verbose=4 "$app" 2>&1 | grep -F 'runtime)'
 
 if ! $dry; then
+    remove_keychain
     printf '%s\n' "$ASC_PRIVATE_KEY" > "$work/AuthKey.p8"
     ditto -c -k --keepParent "$app" "$work/submission.zip"
     xcrun notarytool submit "$work/submission.zip" --wait --timeout 30m \
