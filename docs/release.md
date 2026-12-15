@@ -30,7 +30,19 @@
 ./scripts/release.sh --dry-run v0.3.0 3
 ```
 
-PR または Actions → Release → Run workflow でも同じドライランになる。Apple への送信や GitHub への公開は行わない。アドホック署名と使い捨ての Ed25519 鍵で `build/dry-run/` に ZIP と appcast を作り、再展開したアプリの署名、ZIP と XML の署名、XML の構文を検証する。使い捨ての公開鍵は作業コピーにだけ入る。ドライランの成果物は配布しない。
+PR と、Actions → Release → Run workflow で `verify_tag` を空欄にした場合も同じドライランになる。Apple への送信や GitHub への公開は行わない。アドホック署名と使い捨ての Ed25519 鍵で `build/dry-run/` に ZIP と appcast を作り、再展開したアプリの署名、ZIP と XML の署名、XML の構文を検証する。使い捨ての公開鍵は作業コピーにだけ入る。ドライランの成果物は配布しない。
+
+### タグを作らずに実署名と公証を試す
+
+Actions → Release → Run workflow で、内容を確認したリポジトリ内のブランチを選び、`verify_tag` に `v0.3.0` のような検証用バージョンを入力する。CLI からは次のように起動できる。
+
+```sh
+gh workflow run release.yml --ref main -f verify_tag=v0.3.0
+```
+
+`verify-signed` は上表の Secrets でタグ公開と同じ署名・公証・検証を行い、キーチェーンの検索リストが元に戻ったことも確認する。対象は指定したブランチのコードで、`verify_tag` はバージョンを決めるだけ。リポジトリは読み取り権限のみで、タグや Release は作らず、最新版の appcast も変更しない。ZIP と appcast は Actions の `obake-signed-verification` artifact に 1 日だけ保存する。公開リポジトリの artifact は GitHub にサインインした閲覧者が取得できる。検証用の appcast は配布に使わない。
+
+### ローカルでの実署名とタグ公開
 
 上表の 6 変数を秘密管理ツールから注入済みの Mac では、次のコマンドで本番と同じ署名と公証を行う。引数は公開予定のタグと直前より大きいビルド番号。出力は `build/release/` で、ローカル実行は公開しない。
 
@@ -39,7 +51,7 @@ PR または Actions → Release → Run workflow でも同じドライランに
 ```
 
 - 秘密情報が不足していれば名前を表示して停止する。秘密鍵とアプリの公開鍵が一致しない場合も停止する。
-- 一時キーチェーンに証明書を取り込み、[Sparkle の XPC、補助ツール、フレームワーク](https://sparkle-project.org/documentation/sandboxing/#code-signing)、アプリの順で Developer ID 署名する。全て Hardened Runtime とタイムスタンプを有効にする。App Sandbox は使用せず、追加の entitlements やライブラリ検証の例外は不要。終了時に一時ファイルとキーチェーンを削除する。
+- 一時キーチェーンに証明書を取り込み、署名の間だけユーザーの検索リストに追加する。[Sparkle の XPC、補助ツール、フレームワーク](https://sparkle-project.org/documentation/sandboxing/#code-signing)、アプリの順で Developer ID 署名する。全て Hardened Runtime とタイムスタンプを有効にする。App Sandbox は使用せず、追加の entitlements やライブラリ検証の例外は不要。終了時に一時ファイルとキーチェーンを削除する。
 - [notarytool](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow) の `Accepted` を確認後、.app に staple し、配布用 ZIP を作り直す。再展開後に `codesign`、`stapler validate`、`spctl` を通し、Sparkle の `sign_update` で最終 ZIP と appcast に署名する。
 - 公開時はレビュー済みのコミットに前回より新しい `vMAJOR.MINOR.PATCH` タグを付けて push する。安定版だけを順番に公開する。Actions はタグの数字を表示バージョンに、Release ワークフローの実行番号 + 2 を `CFBundleVersion` と `sparkle:version` に使う。従来のビルド番号 2 を超えるようにしている。古いタグの再実行で最新版を巻き戻さない。両方の検証が済むと `gh release create` がファイルを添付し、最新版として公開する。
 

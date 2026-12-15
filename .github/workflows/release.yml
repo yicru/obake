@@ -4,6 +4,12 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      verify_tag:
+        description: 'Sign and notarize a test version (vX.Y.Z) without publishing. Leave blank for an ad hoc dry run.'
+        type: string
+        required: false
+        default: ''
   push:
     tags: ['v*']
 
@@ -12,7 +18,7 @@ permissions:
 
 jobs:
   dry-run:
-    if: github.event_name != 'push'
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.verify_tag)
     runs-on: macos-26
     timeout-minutes: 15
     steps:
@@ -33,18 +39,43 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Sign, notarize, staple and verify both assets
+      - &sign
+        name: Sign, notarize, staple and verify both assets
         env:
+          VERSION_TAG: ${{ inputs.verify_tag || github.ref_name }}
           DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
           DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
-        run: ./scripts/release.sh "$GITHUB_REF_NAME" "$((GITHUB_RUN_NUMBER + 2))"
+        run: ./scripts/release.sh "$VERSION_TAG" "$((GITHUB_RUN_NUMBER + 2))"
       - name: Publish the ZIP and signed feed together
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --latest \
             "build/release/obake-${GITHUB_REF_NAME#v}-arm64.zip" build/release/appcast.xml
+
+  verify-signed:
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_tag && github.repository == 'yicru/obake'
+    runs-on: macos-26
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Snapshot the user keychain search list
+        run: security list-keychains -d user > "$RUNNER_TEMP/keychains.before"
+      - *sign
+      - name: Verify keychain cleanup
+        if: always()
+        run: security list-keychains -d user | cmp -s "$RUNNER_TEMP/keychains.before" -
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: obake-signed-verification
+          path: |
+            build/release/obake-*-arm64.zip
+            build/release/appcast.xml
+          if-no-files-found: error
+          retention-days: 1
