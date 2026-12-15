@@ -1,6 +1,7 @@
 import AppKit
 import MenuBarCore
 import ServiceManagement
+import Sparkle
 import SwiftUI
 
 struct SettingsView: View {
@@ -87,6 +88,9 @@ struct SettingsView: View {
                 Section {
                     login
                     if let error = preferences.loginError { warning(error) }
+                    if let updater = preferences.updates?.updater {
+                        UpdateToggle(updater: updater)
+                    }
                 }
             }
             .formStyle(.grouped)
@@ -237,5 +241,21 @@ struct SettingsView: View {
 
     private var quitButton: some View {
         Button("menu.quit", action: app.quit)
+    }
+}
+
+private struct UpdateToggle: View {
+    let updater: SPUUpdater
+    @State private var enabled: Bool
+
+    init(updater: SPUUpdater) {
+        self.updater = updater
+        _enabled = State(initialValue: updater.automaticallyChecksForUpdates)
+    }
+
+    var body: some View {
+        Toggle("settings.updates", isOn: $enabled)
+            .toggleStyle(.switch)
+            .onChange(of: enabled) { updater.automaticallyChecksForUpdates = enabled }
     }
 }

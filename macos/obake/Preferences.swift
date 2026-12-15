@@ -2,6 +2,7 @@ import Combine
 import Foundation
 import MenuBarCore
 import ServiceManagement
+import Sparkle
 
 func formatted(_ key: String.LocalizationValue, _ value: CVarArg) -> String {
     String.localizedStringWithFormat(String(localized: key), value)
@@ -17,6 +18,11 @@ final class Preferences: ObservableObject {
     @Published private(set) var shortcutError: String?
     @Published private(set) var login: SMAppService.Status?
     @Published private(set) var loginError: String?
+
+    // A bare SwiftPM executable has no feed, public key or app bundle to update.
+    private(set) lazy var updates: SPUStandardUpdaterController? = bundled
+        ? SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+        : nil
 
     var bundled: Bool {
         Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil

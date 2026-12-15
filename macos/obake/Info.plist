@@ -26,5 +26,17 @@
     <true/>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
+    <key>SUFeedURL</key>
+    <string>https://github.com/yicru/obake/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string>Lb+9xDih/wvCr3214FmGoPU+NMqEpZtL7cQ6mXZX+pY=</string>
+    <key>SUEnableAutomaticChecks</key>
+    <false/>
+    <key>SUVerifyUpdateBeforeExtraction</key>
+    <true/>
+    <key>SURequireSignedFeed</key>
+    <true/>
+    <key>SURequireFeedBundleIdentifier</key>
+    <true/>
 </dict>
 </plist>

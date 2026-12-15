@@ -3,7 +3,18 @@ set -euo pipefail
 app="${1:?supply the path to obake.app}"
 plist="$app/Contents/Info.plist"
 plutil -lint "$plist"
-test "$(plutil -extract CFBundleIdentifier raw "$plist")" = com.github.yicru.menubar-manager
+bundle_id="$(awk '/^OBAKE_BUNDLE_ID / { print $3 }' "$(dirname "$0")/../macos/obake.xcconfig")"
+test -n "$bundle_id"
+test "$(plutil -extract CFBundleIdentifier raw "$plist")" = "$bundle_id"
+test -x "$app/Contents/Frameworks/Sparkle.framework/Sparkle"
+# Xcode Debug links dependencies into a dylib behind a launcher stub.
+linked="$app/Contents/MacOS/obake"
+if [[ -f $linked.debug.dylib ]]; then linked="$linked.debug.dylib"; fi
+otool -L "$linked" | grep -F '@rpath/Sparkle.framework/'
+otool -l "$linked" | grep -F 'path @executable_path/../Frameworks '
+test "$(plutil -extract SURequireSignedFeed raw "$plist")" = true
+test "$(plutil -extract SURequireFeedBundleIdentifier raw "$plist")" = true
+test "$(plutil -extract SUVerifyUpdateBeforeExtraction raw "$plist")" = true
 test "$(plutil -extract CFBundleDevelopmentRegion raw "$plist")" = en
 test "$(plutil -extract CFBundleName raw "$plist")" = obake
 test "$(plutil -extract CFBundleDisplayName raw "$plist")" = obake
@@ -41,6 +52,7 @@ func strings(_ language: String) throws -> [String: String] {
 }
 let english = try strings("en")
 let japanese = try strings("ja")
+precondition(english["menu.updates"] == "Check for Updates…" && japanese["menu.updates"] == "アップデートを確認…")
 precondition(english["menu.restore"] == "Show All" && japanese["menu.restore"] == "通常幅に戻す")
 precondition(english["window.welcome"] == "Welcome to obake" && japanese["window.welcome"] == "obake へようこそ")
 precondition(english["window.settings"] == "obake Settings" && japanese["window.settings"] == "obake の設定")

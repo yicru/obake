@@ -3,7 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-swift build -c release --arch arm64 --product obake
+swift build -c release --arch arm64 --product obake \
+    -Xlinker -rpath -Xlinker @executable_path/../Frameworks
 bin="$(swift build -c release --arch arm64 --show-bin-path)"
 
 mkdir -p build
@@ -17,13 +18,25 @@ iconset="$work/AppIcon.iconset"
 mkdir -p "$app/Contents/MacOS" "$resources" "$iconset"
 install -m 755 "$bin/obake" "$app/Contents/MacOS/obake"
 
-# Match literal Xcode build settings in the shared Info.plist.
+# SwiftPM links the binary target but does not assemble an application.
+sparkle=.build/artifacts/sparkle/Sparkle
+mkdir -p "$app/Contents/Frameworks"
+ditto "$sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework" \
+    "$app/Contents/Frameworks/Sparkle.framework"
+cp "$sparkle/LICENSE" "$resources/Sparkle-LICENSE"
+cp LICENSE "$resources/LICENSE"
+
+# Read the same settings as the Xcode project.
+config=macos/obake.xcconfig
+bundle_id="$(awk '/^OBAKE_BUNDLE_ID / { print $3 }' "$config")"
+version="$(awk '/^MARKETING_VERSION / { print $3 }' "$config")"
+build="$(awk '/^CURRENT_PROJECT_VERSION / { print $3 }' "$config")"
 plist="$app/Contents/Info.plist"
 sed -e 's/[$](DEVELOPMENT_LANGUAGE)/en/g' \
     -e 's/[$](EXECUTABLE_NAME)/obake/g' \
-    -e 's/[$](PRODUCT_BUNDLE_IDENTIFIER)/com.github.yicru.menubar-manager/g' \
-    -e 's/[$](MARKETING_VERSION)/0.2.0/g' \
-    -e 's/[$](CURRENT_PROJECT_VERSION)/2/g' \
+    -e "s/[$](PRODUCT_BUNDLE_IDENTIFIER)/$bundle_id/g" \
+    -e "s/[$](MARKETING_VERSION)/$version/g" \
+    -e "s/[$](CURRENT_PROJECT_VERSION)/$build/g" \
     -e 's/[$](MACOSX_DEPLOYMENT_TARGET)/26.0/g' \
     "$source_dir/Info.plist" > "$plist"
 if grep -F "\$(" "$plist"; then

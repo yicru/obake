@@ -5,7 +5,7 @@
 ## 1. 比較条件をそろえる
 
 - PR の head SHA を記録し、同じ SHA を Mac でチェックアウトする。ログイン済みの GUI で他のメニューバー管理アプリと旧版を終了する。まず内蔵画面・メニューバー常時表示・Finder 前面で試す。
-- 初回案内は新しいテスト用のユーザーで試す。旧版と同じ `com.github.yicru.menubar-manager` を使うため、利用者の設定ドメインは削除しない。既読なら右クリックの「並べ方を見る…」からも開ける。
+- 初回案内は新しいテスト用のユーザーで試す。利用者の設定ドメインは削除しない。既読なら右クリックの「並べ方を見る…」からも開ける。
 - 移行試験は別のテスト環境で比較元 `de87550` を[旧手順](legacy-rust.md)どおりにビルドする。以前の結果には起動判定を手元で直したものが含まれる。修正済みコミットで再確認し、別のキーを保存、並びを控えてから終了する。Swift 版に切り替え、案内の既読、使用中のキー、縦線と印の配置を確認する。
 - Mac の再起動、ログアウト、ログイン項目や画面設定の変更は専用環境か調整済みの時間に限る。変更前の状態を控えて最後に戻す。
 
@@ -13,7 +13,7 @@
 
 初回だけ、CLT がなければ `xcode-select --install` で導入する。試験用 Mac の想定は macOS SDK 26.5、Swift 6.3.3。既に CLT を選択していれば開発環境の変更は不要。Xcode と併用する場合は、このターミナルだけで `export DEVELOPER_DIR=/Library/Developer/CommandLineTools` を実行すると CLT を選べる。
 
-PR #2 の作業ブランチ `yicru/obake-swift` で、リポジトリのルートから実行する。前回の obake.app は先に終了し、各コマンドが成功してから次に進む。
+対象のブランチで、リポジトリのルートから実行する。前回の obake.app は先に終了し、各コマンドが成功してから次に進む。
 
 ```sh
 git pull --ff-only
@@ -22,7 +22,7 @@ swift test
 open build/obake.app
 ```
 
-- CLT 26.5 では初回に Swift Testing と SwiftSyntax を取得する。コンパイルだけで終了していないか、`swift test` の末尾で Swift Testing の 9 件（状態管理 8 件と 156 通りの物理キー割り当て 1 件）の成功を確認する。
+- CLT 26.5 では初回に Sparkle、Swift Testing、SwiftSyntax を取得する。コンパイルだけで終了していないか、`swift test` の末尾で Swift Testing の 11 件（状態管理 8 件、移行 2 件、156 通りの物理キー割り当て 1 件）の成功を確認する。
 - [ビルドスクリプト](../scripts/build-app-clt.sh) は `swift build -c release --arch arm64` で実行ファイルを作成する。同じ画像原稿から `iconutil` で AppIcon.icns を作り、テンプレート PNG 2 種の 1x・2x、英語と日本語の Localizable.strings、Info.plist を同梱する。Asset Catalog のコンパイルは不要。
 - [共通検証](../scripts/verify-app.sh) で Bundle ID、名前、常駐・単一起動、arm64、アドホック署名、18 pt の画像 2 種、既定言語 en、英語と日本語のキーと書式の一致を検査する。署名のログは `Signature=adhoc`。Developer ID 署名や公証は行わない。
 - ログイン試験では事前に終了し、Finder で既存アプリを上書きせずに「アプリケーション」に配置する。以降は同じ場所の .app を使う。
@@ -63,9 +63,9 @@ swift --version
 ## 4. Swift 版で追加した画面と印
 
 - **前面とタイトル**　ほかのアプリを手前にして初回起動し、案内が前面に出ることと、クリックせずに Return で試行に進めることを確認する。案内と試行の題は「Welcome to obake／obake へようこそ」、設定は「obake Settings／obake の設定」、復旧は「Can’t See the Icon?／アイコンが見えないとき」。メニューからの移動と、閉じた状態・最小化・別アプリの背後からの Finder 再オープンで、1 枚の設定が手前に出て ⌘W で閉じられることを確認する。
-- **表示言語**　英語環境では「Show All → Settings… → How to Arrange… → Can’t See the Icon? → Quit obake」、日本語環境では下記を確認。英語が既定。必要なら終了後に `open build/obake.app --args -AppleLanguages '(en)'` と `open build/obake.app --args -AppleLanguages '(ja)'` を別々に実行し、案内・設定・復旧・ツールチップ・エラーで翻訳キーの露出や文字切れを確認する。
+- **表示言語**　英語環境では「Show All → Settings… → How to Arrange… → Can’t See the Icon? → Check for Updates… → Quit obake」、日本語環境では下記を確認。英語が既定。必要なら終了後に `open build/obake.app --args -AppleLanguages '(en)'` と `open build/obake.app --args -AppleLanguages '(ja)'` を別々に実行し、案内・設定・復旧・ツールチップ・エラーで翻訳キーの露出や文字切れを確認する。
 - **案内**　「あとで」と再開、配置図、許可不要の説明、キーの読みを確認する。「切り替えを試す」後は案内が残り、左側の変化を利用者に尋ねる。「通常幅に戻して完了」、閉じる、Esc、最小化、ほかのアプリに切り替える、「変わらないとき」、ヘルプの各経路で戻す。試行中にウインドウ内をクリックして Esc を押すと通常幅に戻って閉じる。別アプリに切り替えると通常幅に戻り、開いたままの案内も「The divider is back to normal.／通常幅に戻りました」に変わる。印やキーで戻った場合も同じ表示になり、完了で再度広がらない。
-- **メニュー**　「通常幅に戻す → 設定… → 並べ方を見る… → アイコンが見えないとき… → 終了」の 5 項目。更新行なし。設定・案内・ヘルプは同じウインドウで開き、いずれも通常幅に戻す。ウインドウを前面にして ⌘, で設定、⌘W で閉じる、⌘Q で終了を試す。別のアプリのショートカットを妨げないことも確認する。
+- **メニュー**　「通常幅に戻す → 設定… → 並べ方を見る… → アイコンが見えないとき… → アップデートを確認… → 終了」の 6 項目。更新と移行は[配布版の実機試験](release.md)も参照。設定・案内・ヘルプは同じウインドウで開き、いずれも通常幅に戻す。ウインドウを前面にして ⌘, で設定、⌘W で閉じる、⌘Q で終了を試す。別のアプリのショートカットを妨げないことも確認する。
 - **設定**　修飾キー 6 組と英字 26 個、選択と使用中の区別、初期値に戻す → 適用、競合の注意書き、ログイン状態、常設の復旧・終了を確認する。明暗両方で、変更したときだけ「適用」が有効になり、別のキーを適用した後、初期値に戻して適用した後の両方でグレーの無効表示になる。旧キー解放だけ失敗した場合は新キーと再起動案内を確認する。再現できない失敗は未試験とする。
 - **復旧**　通常幅でも見えないときに Finder を前面にする、表示領域を広げる、外部画面で縦線と印を右へ寄せる順を試す。空の左側を自動判定しないことを確認する。
 - **印**　明暗、1x・2x、選択時、コントラストを上げた状態で[見本](../brand/README.md)と比較。18 pt、通常時は塗り、折りたたみ中は中抜き。目と輪郭がつぶれず、色が OS に追従するか確認する。Tab 移動と VoiceOver の状態読み上げも確認する。
@@ -79,5 +79,7 @@ swift --version
 | --- | --- |
 | `macos-clt` | macOS 26 ARM64。開発ツールのパスを CLT に固定し、`swift test` でスイートの実行結果を必須とし、第 2 節のスクリプトで署名とリソースを検証 |
 | `macos` | Xcode の比較用。共有 Scheme `obake` で [test-macos.sh](../scripts/test-macos.sh) が Debug ビルド・Swift Testing・アプリ検証を実行 |
-| `swift-linux` | Swift 6.2.3 の `swift test` で共通 8 件を実行 |
+| `swift-linux` | Swift 6.2.3 の `swift test` で共通 10 件を実行 |
 | `linux` | 旧 Rust 版の整形・check・テスト・Clippy |
+
+[Release](../.github/workflows/release.yml) のドライランは PR と手動実行で [ZIP と更新情報](release.md)を検証する。

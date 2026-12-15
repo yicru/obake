@@ -15,12 +15,13 @@ let package = Package(
 )
 
 #if os(macOS)
+package.dependencies.append(.package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.0"))
 // The bundle script places resources in Bundle.main, as in the Xcode app.
 package.products.append(.executable(name: "obake", targets: ["obake"]))
 package.targets += [
     .executableTarget(
         name: "obake",
-        dependencies: ["MenuBarCore"],
+        dependencies: ["MenuBarCore", .product(name: "Sparkle", package: "Sparkle")],
         path: "macos/obake",
         exclude: ["Info.plist", "Assets.xcassets", "Resources"],
         swiftSettings: [.swiftLanguageMode(.v5)]

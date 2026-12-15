@@ -1,0 +1,50 @@
+name: Release
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  dry-run:
+    if: github.event_name != 'push'
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Package ad hoc and verify ZIP and appcast with a disposable key
+        run: ./scripts/release.sh --dry-run v0.3.0 3
+
+  publish:
+    if: github.event_name == 'push' && github.repository == 'yicru/obake'
+    runs-on: macos-26
+    timeout-minutes: 50
+    concurrency: obake-releases
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Sign, notarize, staple and verify both assets
+        env:
+          DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: ./scripts/release.sh "$GITHUB_REF_NAME" "$((GITHUB_RUN_NUMBER + 2))"
+      - name: Publish the ZIP and signed feed together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --latest \
+            "build/release/obake-${GITHUB_REF_NAME#v}-arm64.zip" build/release/appcast.xml

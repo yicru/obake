@@ -13,7 +13,7 @@
 - **区切り**　左クリックとホットキーを同じ処理に集め、通常幅と 5,000 pt を切り替える。8,192 pt の要求が実機で 5,002 pt に制限されたため、実測値を超えない 5,000 pt に下げた。OS や画面を問わず成立する上限とはみなさない。操作状態を維持するため実験用のタイマーを廃止した。
 - **通常幅に戻す条件**　起動時、右クリックの「通常幅に戻す」、設定を開くとき、Finder からの再オープン、画面構成の変更通知、終了時。通常幅に戻しても元々画面幅に収まらない項目は残り得る。
 - **キーの変更**　6 組の修飾キーと英字 A〜Z から選ぶ。既定は ⌃⌥⌘M。通常のキーを RegisterEventHotKey で登録する。全キーの傍受・メディアキー用のイベントタップは使わない。新規登録に成功した場合だけ旧キーを解除し、新しいキーを保存する。登録エラー時は旧キーを残し、起動時に登録できなければ設定画面を開く。他アプリとの重複が登録エラーにならない場合があるため、設定画面には常に注意書きを出す。現在の登録 ID の押下だけを処理する。
-- **設定**　[UserDefaults](https://developer.apple.com/documentation/foundation/userdefaults) に保存するアプリ独自の値は `ToggleShortcut` と `HasSeenSetup` の 2 つ。無効な保存値は既定のキーに戻す。区切り状態は保存せず、配置復元は従来と同じ `ManagerControl` と `ManagerDivider` の自動保存名で AppKit に任せる。
+- **設定**　[UserDefaults](https://developer.apple.com/documentation/foundation/userdefaults) に `ToggleShortcut`、`HasSeenSetup`、旧設定の移行済みフラグを保存する。更新の設定は Sparkle が保存する。無効な保存値は既定のキーに戻す。区切り状態は保存せず、配置復元は従来と同じ `ManagerControl` と `ManagerDivider` の自動保存名で AppKit に任せる。
 - **ログイン時起動**　設定で明示的にオン・オフを押した場合だけ SMAppService の登録・解除を行う。設定を表示したとき、アプリがアクティブになったとき、変更後に [status](https://developer.apple.com/documentation/servicemanagement/smappservice/status-swift.property) を読み直す。未登録・有効・承認待ち・利用不可を区別し、単体バイナリでは操作を無効化する。
 
 ## ノッチでお化けの印が見えない場合
@@ -39,7 +39,7 @@
 | [HotKeys](../macos/obake/HotKeys.swift) | Carbon の公開 API で通常キーだけを登録。旧キー解放の失敗は再起動を案内 |
 | [Preferences](../macos/obake/Preferences.swift) | UserDefaults と SMAppService。登録済みのキーと選択候補を区別 |
 
-表示名、実行ファイル名、CFBundleName は `obake`。Bundle ID は `com.github.yicru.menubar-manager` を維持し、旧版と同じ設定ドメインを参照する。切替状態は自動復元しない。`LSUIElement` と `LSMultipleInstancesProhibited` を有効にする。アドホック署名ではログイン項目の同一性や登録を保証できない。[実機試験](macos.md)では旧版と並行起動せず、同一環境で 1 本ずつ比較する。
+表示名、実行ファイル名、CFBundleName は `obake`。Bundle ID は [obake.xcconfig](../macos/obake.xcconfig) に定義する。[初回の移行処理](../Sources/MenuBarCore/LegacyPreferences.swift)で旧版の保存値を引き継ぐ。[配布とログイン項目の移行](release.md)も参照。切替状態は自動復元しない。`LSUIElement` と `LSMultipleInstancesProhibited` を有効にする。アドホック署名ではログイン項目の同一性や登録を保証できない。[実機試験](macos.md)では旧版と並行起動せず、同一環境で 1 本ずつ比較する。
 
 ## 旧 Rust 版の構成と依存関係
 

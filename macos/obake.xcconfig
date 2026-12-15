@@ -1,0 +1,5 @@
+// Shared by Xcode and the standalone bundle scripts.
+OBAKE_BUNDLE_ID = com.yicru.obake
+MARKETING_VERSION = 0.2.0
+CURRENT_PROJECT_VERSION = 2
+LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/../Frameworks

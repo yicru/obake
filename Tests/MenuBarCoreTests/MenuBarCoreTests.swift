@@ -1,3 +1,4 @@
+import Foundation
 import MenuBarCore
 import Testing
 
@@ -74,6 +75,52 @@ struct MenuBarCoreTests {
             keys.shouldToggle(id: next, pressed: true)
         ]
         #expect(mixed == [false, true, false, false])
+    }
+
+    @Test func importsOnlyPreviewSettingsOnce() throws {
+        let old = UUID().uuidString
+        let new = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: new))
+        defer {
+            defaults.removePersistentDomain(forName: old)
+            defaults.removePersistentDomain(forName: new)
+        }
+        let position = "NSStatusItem Preferred Position ManagerControl"
+        defaults.setPersistentDomain([
+            "ToggleShortcut": "Ctrl+Cmd+K", "HasSeenSetup": true,
+            position: 135.5, "SUEnableAutomaticChecks": true
+        ], forName: old)
+        LegacyPreferences.migrate(from: old, to: defaults)
+        #expect(defaults.string(forKey: "ToggleShortcut") == "Ctrl+Cmd+K")
+        #expect(defaults.bool(forKey: "HasSeenSetup"))
+        #expect(defaults.double(forKey: position) == 135.5)
+        #expect(defaults.object(forKey: "SUEnableAutomaticChecks") == nil)
+
+        defaults.removeObject(forKey: "ToggleShortcut")
+        LegacyPreferences.migrate(from: old, to: defaults)
+        #expect(defaults.object(forKey: "ToggleShortcut") == nil)
+        #expect(defaults.persistentDomain(forName: old)?["ToggleShortcut"] as? String == "Ctrl+Cmd+K")
+    }
+
+    @Test func migrationPreservesNewPreferencesAndSkipsLateImports() throws {
+        let old = UUID().uuidString
+        let new = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: new))
+        defer {
+            defaults.removePersistentDomain(forName: old)
+            defaults.removePersistentDomain(forName: new)
+        }
+        defaults.set(false, forKey: "HasSeenSetup")
+        defaults.setPersistentDomain(["HasSeenSetup": true], forName: old)
+        LegacyPreferences.migrate(from: old, to: defaults)
+        #expect(!defaults.bool(forKey: "HasSeenSetup"))
+
+        defaults.removePersistentDomain(forName: new)
+        defaults.removePersistentDomain(forName: old)
+        LegacyPreferences.migrate(from: old, to: defaults)
+        defaults.setPersistentDomain(["HasSeenSetup": true], forName: old)
+        LegacyPreferences.migrate(from: old, to: defaults)
+        #expect(defaults.object(forKey: "HasSeenSetup") == nil)
     }
 
     @Test func firstRunAndReturningUsers() {
