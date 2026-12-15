@@ -41,7 +41,7 @@ if (Context.environment["DEVELOPER_DIR"] ?? clt) == clt,
     for test in tests {
         test.dependencies.append(.product(name: "Testing", package: "swift-testing"))
     }
-    // One test executable links both suites and CLT's lib_TestingInterop.
+    // One test executable links both test targets and CLT's lib_TestingInterop.
     tests.first?.linkerSettings = [.unsafeFlags([
         "-L", libraries, "-Xlinker", "-rpath", "-Xlinker", libraries
     ])]

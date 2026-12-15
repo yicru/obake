@@ -9,6 +9,15 @@ func formatted(_ key: String.LocalizationValue, _ values: CVarArg...) -> String 
 }
 
 @MainActor
+protocol LoginService {
+    var status: SMAppService.Status { get }
+    func register() throws
+    func unregister() throws
+}
+
+extension SMAppService: LoginService {}
+
+@MainActor
 final class Preferences: ObservableObject {
     private static let key = "ToggleShortcut"
     private let keys = HotKeys()
@@ -19,6 +28,7 @@ final class Preferences: ObservableObject {
     @Published private(set) var systemShortcuts: Set<Shortcut>?
     @Published private(set) var lastShortcutPress: Date?
     private var rejected = Set<Shortcut>()
+    private let loginService: (any LoginService)?
     @Published private(set) var login: SMAppService.Status?
     @Published private(set) var loginError: String?
 
@@ -27,9 +37,7 @@ final class Preferences: ObservableObject {
         ? SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
         : nil
 
-    var bundled: Bool {
-        Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil
-    }
+    let bundled: Bool
 
     var selection: Shortcut? { Shortcut(modifiers, letter) }
     var canApply: Bool { selection != nil && selection != active }
@@ -48,7 +56,11 @@ final class Preferences: ObservableObject {
         selection?.alternative(active: active, excluding: rejected.union(systemShortcuts ?? []))
     }
 
-    init() {
+    init(loginService: (any LoginService)? = nil) {
+        let isApp = Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil
+        bundled = isApp
+        self.loginService = loginService ?? (isApp ? SMAppService.mainApp : nil)
+
         let saved = UserDefaults.standard.string(forKey: Self.key) ?? ""
         let shortcut = Shortcut(saved: saved) ?? Shortcut()
         modifiers = shortcut.modifiers
@@ -106,17 +118,21 @@ final class Preferences: ObservableObject {
     }
 
     func refreshLogin() {
-        login = bundled ? SMAppService.mainApp.status : nil
+        // The main app can have no login item yet. Both the switch and its
+        // action must treat that state as off and allow a first registration.
+        let status = loginService?.status
+        login = status == .notFound ? .notRegistered : status
     }
 
     func setLogin(_ enabled: Bool) {
+        guard let loginService else { return }
         refreshLogin()
         loginError = nil
         defer { refreshLogin() }
         do {
             switch (login, enabled) {
-            case (.notRegistered, true): try SMAppService.mainApp.register()
-            case (.enabled, false), (.requiresApproval, false): try SMAppService.mainApp.unregister()
+            case (.notRegistered, true): try loginService.register()
+            case (.enabled, false), (.requiresApproval, false): try loginService.unregister()
             default: break
             }
         } catch {
