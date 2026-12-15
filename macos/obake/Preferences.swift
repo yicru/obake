@@ -15,7 +15,7 @@ final class Preferences: ObservableObject {
     @Published var modifiers: Shortcut.Modifiers
     @Published var letter: Character
     @Published private(set) var active: Shortcut?
-    @Published private(set) var shortcutError: String?
+    @Published private var registrationFailure: (shortcut: Shortcut, message: String)?
     @Published private(set) var systemShortcuts: Set<Shortcut>?
     @Published private(set) var lastShortcutPress: Date?
     private var rejected = Set<Shortcut>()
@@ -33,6 +33,17 @@ final class Preferences: ObservableObject {
 
     var selection: Shortcut? { Shortcut(modifiers, letter) }
     var canApply: Bool { selection != nil && selection != active }
+    var shortcutError: String? {
+        if let registrationFailure, registrationFailure.shortcut == selection {
+            return registrationFailure.message
+        }
+        // Failure to release the previous binding is independent of the pickers.
+        return keys.failedToRelease ? String(localized: "shortcut.releaseError") : nil
+    }
+    var systemConflict: Shortcut? {
+        guard let selection, systemShortcuts?.contains(selection) == true else { return nil }
+        return selection
+    }
     var suggestion: Shortcut? {
         selection?.alternative(active: active, excluding: rejected.union(systemShortcuts ?? []))
     }
@@ -54,8 +65,8 @@ final class Preferences: ObservableObject {
 
     func stop() { keys.stop() }
 
-    func refreshSystemShortcuts() {
-        systemShortcuts = HotKeys.systemShortcuts()
+    func updateSystemShortcuts(_ shortcuts: Set<Shortcut>?) {
+        if systemShortcuts != shortcuts { systemShortcuts = shortcuts }
     }
 
     func select(_ shortcut: Shortcut) {
@@ -67,27 +78,31 @@ final class Preferences: ObservableObject {
 
     func apply() {
         guard canApply, let selection else { return }
-        refreshSystemShortcuts()
+        updateSystemShortcuts(HotKeys.systemShortcuts())
         do {
             try keys.apply(selection)
             active = keys.active
             lastShortcutPress = nil
             rejected.remove(selection)
             UserDefaults.standard.set(selection.value, forKey: Self.key)
-            shortcutError = keys.failedToRelease
-                ? String(localized: "shortcut.releaseError")
-                : nil
+            registrationFailure = nil
         } catch {
-            rejected.insert(selection)
-            let failure = error as? HotKeys.Failure
-            if failure?.alreadyRegistered == true {
-                shortcutError = formatted("shortcut.busy", selection.label)
-            } else if active == nil {
-                shortcutError = formatted("shortcut.startError", selection.label, failure?.status ?? -1)
-            } else {
-                shortcutError = formatted("shortcut.changeError", selection.label, failure?.status ?? -1)
-            }
+            recordRegistrationFailure(error, for: selection)
         }
+    }
+
+    func recordRegistrationFailure(_ error: Error, for shortcut: Shortcut) {
+        rejected.insert(shortcut)
+        let failure = error as? HotKeys.Failure
+        let message: String
+        if failure?.alreadyRegistered == true {
+            message = formatted("shortcut.busy", shortcut.label)
+        } else if active == nil {
+            message = formatted("shortcut.startError", shortcut.label, failure?.status ?? -1)
+        } else {
+            message = formatted("shortcut.changeError", shortcut.label, failure?.status ?? -1)
+        }
+        registrationFailure = (shortcut, message)
     }
 
     func refreshLogin() {

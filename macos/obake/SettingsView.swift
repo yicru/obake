@@ -83,10 +83,6 @@ struct SettingsView: View {
                     }
                     shortcutHelp
                 }
-                .onAppear(perform: preferences.refreshSystemShortcuts)
-                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                    preferences.refreshSystemShortcuts()
-                }
                 Section {
                     login
                     if let error = preferences.loginError { warning(error) }
@@ -109,11 +105,9 @@ struct SettingsView: View {
 
     @ViewBuilder private var shortcutHelp: some View {
         if let error = preferences.shortcutError { warning(error) }
-        if let shortcuts = preferences.systemShortcuts {
-            if let choice = preferences.selection, shortcuts.contains(choice) {
-                warning(formatted("shortcut.systemConflict", choice.label))
-            }
-        } else {
+        if let conflict = preferences.systemConflict {
+            warning(formatted("shortcut.systemConflict", conflict.label))
+        } else if preferences.systemShortcuts == nil {
             warning(String(localized: "shortcut.systemUnavailable"))
         }
         if let active = preferences.active {

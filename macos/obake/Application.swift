@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import MenuBarCore
 import Sparkle
 import SwiftUI
@@ -71,6 +72,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let separator = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
     private var settings: NSWindowController?
+    private var shortcutRefresh: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if NSApp.activationPolicy() != .accessory { NSApp.setActivationPolicy(.accessory) }
@@ -178,6 +180,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         if window.isMiniaturized { window.deminiaturize(nil) }
         settings?.showWindow(nil)
+        updateShortcutRefresh()
         NSApp.activate()
 
         // On macOS 26 a cooperative request from an accessory app can leave
@@ -191,7 +194,28 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    func windowWillClose(_ notification: Notification) { session.close() }
+    // System shortcuts can change without an activation event. The controller
+    // keeps the hosting view after closing, so use actual window visibility.
+    private func updateShortcutRefresh() {
+        guard session.page == .settings, let window = settings?.window,
+              window.occlusionState.contains(.visible) else {
+            shortcutRefresh = nil
+            return
+        }
+        guard shortcutRefresh == nil else { return }
+        preferences.updateSystemShortcuts(HotKeys.systemShortcuts())
+        shortcutRefresh = Timer.publish(every: 2, tolerance: 0.25, on: .main, in: .common)
+            .autoconnect()
+            .sink { [weak self] _ in
+                self?.preferences.updateSystemShortcuts(HotKeys.systemShortcuts())
+            }
+    }
+
+    func windowDidChangeOcclusionState(_ notification: Notification) { updateShortcutRefresh() }
+    func windowWillClose(_ notification: Notification) {
+        shortcutRefresh = nil
+        session.close()
+    }
     func windowDidMiniaturize(_ notification: Notification) { session.interruptTrial() }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -199,7 +223,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return false
     }
 
-    func applicationDidBecomeActive(_ notification: Notification) { preferences.refreshLogin() }
+    func applicationDidBecomeActive(_ notification: Notification) {
+        preferences.refreshLogin()
+        if shortcutRefresh != nil { preferences.updateSystemShortcuts(HotKeys.systemShortcuts()) }
+    }
     func applicationDidResignActive(_ notification: Notification) { session.interruptTrial() }
     func applicationDidChangeScreenParameters(_ notification: Notification) { restore() }
 
