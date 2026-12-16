@@ -72,8 +72,9 @@ final class PanelModel: ObservableObject {
     init(options: ExpansionPreferences, items: [PanelItem], accessibility: Bool) {
         self.options = options
         self.accessibility = accessibility
-        self.items = accessibility ? items : []
-        selection = ItemSelection(self.items.map(\.name))
+        let visibleItems = accessibility ? items : []
+        self.items = visibleItems
+        selection = ItemSelection(visibleItems.map(\.name))
     }
 
     var size: CGSize {
