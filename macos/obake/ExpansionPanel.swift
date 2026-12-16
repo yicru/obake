@@ -1,7 +1,90 @@
 import AppKit
 import MenuBarCore
+import QuartzCore
 
-private final class PanelButton: NSButton {
+private enum PanelStyle {
+    static let radius: CGFloat = 20
+    static let innerRadius = radius - PanelPlacement.inset
+    static let barDiameter: CGFloat = 32
+    static let barStride = barDiameter + 2
+
+    static func barWidth(_ count: Int) -> CGFloat {
+        barDiameter + CGFloat(count - 1) * barStride
+    }
+}
+
+// Keep the system field editor, marked text and cancel button. Only the
+// background and symbol change, without adding another layer of glass.
+final class PanelFilter: NSSearchField {
+    var cornerRadius: CGFloat { PanelStyle.innerRadius }
+
+    override var searchButtonBounds: NSRect {
+        NSRect(x: 9, y: bounds.midY - 8, width: 16, height: 16)
+    }
+
+    override var cancelButtonBounds: NSRect {
+        NSRect(x: bounds.maxX - 25, y: bounds.midY - 8, width: 16, height: 16)
+    }
+
+    override var searchTextBounds: NSRect {
+        let height = min(18, super.searchTextBounds.height)
+        return NSRect(x: 30, y: floor((bounds.height - height) / 2), width: bounds.width - 60, height: height)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.labelColor.withAlphaComponent(0.07).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: cornerRadius, yRadius: cornerRadius).fill()
+        super.draw(dirtyRect)
+    }
+}
+
+private final class MenuLabel: NSTextField {
+    override var allowsVibrancy: Bool { false }
+}
+
+final class PanelButton: NSButton {
+    let icon = NSImageView()
+    let nameLabel: NSTextField?
+    var highlightRadius: CGFloat { nameLabel == nil ? bounds.height / 2 : PanelStyle.innerRadius }
+
+    init(list: Bool) {
+        nameLabel = list ? MenuLabel(labelWithString: "") : nil
+        super.init(frame: .zero)
+        title = ""
+        isBordered = false
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        icon.setAccessibilityElement(false)
+        addSubview(icon)
+        // The button cell dims its content in a non-key panel. Keep its
+        // tracking and accessibility, but render the icon and name ourselves.
+        if let nameLabel {
+            nameLabel.font = .menuFont(ofSize: 13)
+            nameLabel.textColor = .labelColor
+            nameLabel.lineBreakMode = .byTruncatingTail
+            nameLabel.setAccessibilityElement(false)
+            addSubview(nameLabel)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        super.hitTest(point) == nil ? nil : self
+    }
+
+    override func layout() {
+        super.layout()
+        let x = nameLabel == nil ? bounds.midX - 9 : 10
+        icon.frame = NSRect(x: x, y: bounds.midY - 9, width: 18, height: 18)
+        if let nameLabel {
+            let left = icon.frame.maxX + 7
+            let height = nameLabel.intrinsicContentSize.height
+            nameLabel.frame = NSRect(x: left, y: floor((bounds.height - height) / 2),
+                                     width: max(0, bounds.width - left - 12), height: height)
+        }
+    }
+
     var highlightedRow = false {
         didSet {
             setAccessibilitySelected(highlightedRow)
@@ -9,6 +92,11 @@ private final class PanelButton: NSButton {
         }
     }
     private var hovering = false { didSet { needsDisplay = true } }
+    var highlightColor: NSColor? {
+        if isHighlighted { return .labelColor.withAlphaComponent(0.18) }
+        if highlightedRow { return .controlAccentColor.withAlphaComponent(hovering ? 0.24 : 0.16) }
+        return hovering ? .labelColor.withAlphaComponent(0.10) : nil
+    }
     private var tracking: NSTrackingArea?
 
     override func updateTrackingAreas() {
@@ -24,12 +112,9 @@ private final class PanelButton: NSButton {
     override func mouseExited(with event: NSEvent) { hovering = false }
 
     override func draw(_ dirtyRect: NSRect) {
-        if highlightedRow || hovering || isHighlighted {
-            let fill: NSColor = highlightedRow ? .controlAccentColor : .labelColor
-            fill.withAlphaComponent(isHighlighted ? 0.28 : highlightedRow ? 0.18 : 0.09).setFill()
-            NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 7, yRadius: 7).fill()
-        }
-        super.draw(dirtyRect)
+        guard let highlightColor else { return }
+        highlightColor.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: highlightRadius, yRadius: highlightRadius).fill()
     }
 }
 
@@ -49,9 +134,10 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
     private var selection: ItemSelection
     private let scroll = NSScrollView()
     private let rows = RowsView()
-    private let empty = NSTextField(labelWithString: "")
+    private let empty = MenuLabel(labelWithString: "")
     private var buttons = [PanelButton]()
-    private(set) var search: NSSearchField?
+    private var targetFrame: NSRect
+    private(set) var search: PanelFilter?
     private var snapshots: Task<Void, Never>?
     private var closing = false
     var onClose: (() -> Void)?
@@ -76,15 +162,18 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
         let list = options.layout == .list
         let filter = list && options.showFilter && !items.isEmpty
         let help = items.isEmpty
+        let inset = PanelPlacement.inset
         let size: CGSize
         if help {
-            size = CGSize(width: 344, height: 78)
+            size = CGSize(width: 344, height: 90)
         } else if list {
             size = PanelPlacement.listSize(matches: items.count, showFilter: filter)
         } else {
-            size = CGSize(width: 16 + CGFloat(items.count) * 38, height: 54)
+            size = CGSize(width: 2 * inset + PanelStyle.barWidth(items.count),
+                          height: 2 * inset + PanelStyle.barDiameter)
         }
         let frame = PanelPlacement.frame(size: size, visible: visible, anchor: anchor)
+        targetFrame = frame
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         isReleasedWhenClosed = false
@@ -95,21 +184,32 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
         backgroundColor = .clear
         hasShadow = true
         title = String(localized: "layout.title")
-        let surface = NSVisualEffectView(frame: NSRect(origin: .zero, size: frame.size))
-        surface.material = .popover
-        surface.state = .active
-        surface.blendingMode = .behindWindow
-        surface.wantsLayer = true
-        surface.layer?.cornerRadius = 14
-        surface.layer?.masksToBounds = true
-        contentView = surface
+        animationBehavior = .none
+        let glass = NSGlassEffectView(frame: NSRect(origin: .zero, size: frame.size))
+        glass.style = .regular
+        glass.cornerRadius = list || help ? PanelStyle.radius : frame.height / 2
+        glass.wantsLayer = true
+        let surface = NSView(frame: glass.bounds)
+        surface.autoresizingMask = [.width, .height]
+        glass.contentView = surface
+        contentView = glass
 
-        let width = frame.width - 16
+        let width = frame.width - 2 * inset
         if filter {
-            let field = NSSearchField(frame: NSRect(x: 8, y: frame.height - PanelPlacement.filterHeight,
-                                                     width: width, height: 26))
+            let field = PanelFilter(frame: NSRect(x: inset, y: frame.height - PanelPlacement.filterHeight,
+                                                  width: width, height: PanelPlacement.filterHeight - inset))
+            field.isBezeled = false
+            field.isBordered = false
+            field.drawsBackground = false
+            field.focusRingType = .none
+            field.centersPlaceholder = false
+            field.font = .systemFont(ofSize: 13)
+            field.textColor = .labelColor
             field.placeholderString = String(localized: "panel.filter")
             field.setAccessibilityLabel(field.placeholderString)
+            let symbol = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
+            (field.cell as? NSSearchFieldCell)?.searchButtonCell?.image =
+                symbol?.withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
             field.autoresizingMask = [.minYMargin]
             field.delegate = self
             surface.addSubview(field)
@@ -117,45 +217,44 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
         }
 
         if help {
-            let label = NSTextField(wrappingLabelWithString: String(localized:
+            let label = MenuLabel(wrappingLabelWithString: String(localized:
                 accessibility ? "panel.empty" : "layout.axMissing"))
-            label.font = .systemFont(ofSize: 12)
+            label.font = .systemFont(ofSize: 13)
+            label.textColor = .labelColor
             label.alignment = .center
-            label.frame = NSRect(x: 8, y: 36, width: width, height: 33)
+            label.frame = NSRect(x: 16, y: 40, width: frame.width - 32, height: 40)
             surface.addSubview(label)
             let title = String(localized: accessibility ? "menu.settings" : "login.systemSettings")
             let settingsButton = NSButton(title: title, target: self, action: #selector(settings))
-            let settingsWidth: CGFloat = accessibility ? 116 : 188
-            let left = (surface.bounds.width - settingsWidth - 122) / 2
-            settingsButton.frame = NSRect(x: left, y: 6, width: settingsWidth, height: 28)
-            surface.addSubview(settingsButton)
             let restore = NSButton(title: String(localized: "menu.restore"), target: self, action: #selector(showAll))
-            restore.frame = NSRect(x: settingsButton.frame.maxX + 6, y: 6, width: 116, height: 28)
+            let restoreWidth = accessibility ? (width - inset) / 2 : 116
+            let settingsWidth = width - inset - restoreWidth
+            settingsButton.bezelStyle = .glass
+            settingsButton.frame = NSRect(x: inset, y: inset, width: settingsWidth, height: 28)
+            restore.bezelStyle = .glass
+            restore.frame = NSRect(x: settingsButton.frame.maxX + inset, y: inset, width: restoreWidth, height: 28)
+            surface.addSubview(settingsButton)
             surface.addSubview(restore)
+            return
         }
 
-        guard !items.isEmpty else { return }
         let header = filter ? PanelPlacement.filterHeight : 0
-        scroll.frame = NSRect(x: 8, y: 8, width: width, height: max(0, frame.height - 16 - header))
+        scroll.frame = NSRect(x: inset, y: inset, width: width, height: max(0, frame.height - 2 * inset - header))
         scroll.autoresizingMask = [.height]
         scroll.drawsBackground = false
         scroll.scrollerStyle = .overlay
-        scroll.hasHorizontalScroller = !list && width < CGFloat(items.count) * 38
+        scroll.hasHorizontalScroller = !list && width < PanelStyle.barWidth(items.count)
         scroll.autohidesScrollers = true
         scroll.documentView = rows
         surface.addSubview(scroll)
         empty.stringValue = String(localized: "panel.noResults")
         empty.alignment = .center
-        empty.textColor = .secondaryLabelColor
+        empty.font = .systemFont(ofSize: 13)
+        empty.textColor = .labelColor
         rows.addSubview(empty)
         for (index, item) in items.enumerated() {
-            let button = PanelButton(frame: .zero)
-            button.isBordered = false
+            let button = PanelButton(list: list)
             configure(button, for: item)
-            button.imagePosition = list ? .imageLeading : .imageOnly
-            button.imageScaling = .scaleProportionallyDown
-            button.alignment = list ? .left : .center
-            button.cell?.lineBreakMode = .byTruncatingTail
             button.tag = index
             button.target = self
             button.action = #selector(choose(_:))
@@ -166,6 +265,23 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
     }
 
     func present() {
+        // Animate only presentation. Keep the window, hit targets and search
+        // editor at their final coordinates even on the first keystroke.
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.toValue = 1
+            let scale = CABasicAnimation(keyPath: "transform.scale")
+            scale.fromValue = 0.98
+            scale.toValue = 1
+            let entrance = CAAnimationGroup()
+            entrance.duration = 0.12
+            fade.duration = entrance.duration
+            scale.duration = entrance.duration
+            entrance.animations = [fade, scale]
+            entrance.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            contentView?.layer?.add(entrance, forKey: "panelEntrance")
+        }
         makeKeyAndOrderFront(nil)
         guard !items.isEmpty else { return }
         if let search { makeFirstResponder(search) }
@@ -179,7 +295,7 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
                 captured.insert(id)
                 let scale = 18 / CGFloat(max(image.width, image.height))
                 let size = NSSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
-                buttons[index].image = NSImage(cgImage: image, size: size)
+                buttons[index].icon.image = NSImage(cgImage: image, size: size)
             }
         }
     }
@@ -210,10 +326,10 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
         }
     }
 
-    private func configure(_ button: NSButton, for item: PanelItem) {
+    private func configure(_ button: PanelButton, for item: PanelItem) {
         let list = options.layout == .list
-        button.title = list ? "  " + item.name : ""
-        if !captured.contains(item.window.id) { button.image = item.icon }
+        button.nameLabel?.stringValue = item.name
+        if !captured.contains(item.window.id) { button.icon.image = item.icon }
         button.setAccessibilityLabel(item.name)
         if !list && options.showTooltips { button.toolTip = item.name }
     }
@@ -227,21 +343,38 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
             // grows or shrinks below the same menu-bar anchor.
             let size = PanelPlacement.listSize(matches: selection.matches.count, showFilter: options.showFilter)
             let target = PanelPlacement.frame(size: size, visible: availableFrame, anchor: menuAnchor)
-            if target != frame { setFrame(target, display: true) }
-            scroll.hasVerticalScroller = count * rowHeight > scroll.frame.height
+            // Compare destinations, since another keystroke can reverse an
+            // in-flight resize before the first frame has even been drawn.
+            if target != targetFrame {
+                targetFrame = target
+                if isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                    NSAnimationContext.runAnimationGroup { context in
+                        context.duration = 0.1
+                        context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                        animator().setFrame(target, display: true)
+                    }
+                } else {
+                    setFrame(target, display: true)
+                    contentView?.layoutSubtreeIfNeeded()
+                }
+            }
+            let header = search == nil ? 0 : PanelPlacement.filterHeight
+            scroll.hasVerticalScroller = count * rowHeight > target.height - 2 * PanelPlacement.inset - header
         }
         let width = scroll.contentSize.width
-        rows.frame.size = NSSize(width: list ? width : max(width, count * 38),
-                                 height: list ? max(rowHeight, count * rowHeight) : 38)
-        empty.frame = NSRect(x: 0, y: 7, width: width, height: 20)
+        let diameter = PanelStyle.barDiameter
+        rows.frame.size = NSSize(width: list ? width : max(width, PanelStyle.barWidth(items.count)),
+                                 height: list ? max(rowHeight, count * rowHeight) : diameter)
+        let labelHeight = empty.intrinsicContentSize.height
+        empty.frame = NSRect(x: 0, y: floor((rowHeight - labelHeight) / 2), width: width, height: labelHeight)
         empty.isHidden = count > 0
         for button in buttons { button.isHidden = true }
         for (row, index) in selection.matches.enumerated() {
             let button = buttons[index]
             button.isHidden = false
             button.frame = list
-                ? NSRect(x: 6, y: CGFloat(row) * rowHeight, width: width - 12, height: rowHeight)
-                : NSRect(x: CGFloat(row) * 38, y: 0, width: 38, height: 38)
+                ? NSRect(x: 0, y: CGFloat(row) * rowHeight, width: width, height: rowHeight)
+                : NSRect(x: CGFloat(row) * PanelStyle.barStride, y: 0, width: diameter, height: diameter)
         }
         if list { highlightSelection() }
     }
@@ -301,6 +434,7 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
     override func close() {
         guard !closing else { return }
         closing = true
+        contentView?.layer?.removeAnimation(forKey: "panelEntrance")
         discovery?.cancel()
         discovery = nil
         snapshots?.cancel()

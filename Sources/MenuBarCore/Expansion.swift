@@ -66,13 +66,14 @@ public struct ItemSelection: Sendable {
 }
 
 public enum PanelPlacement {
-    public static let rowHeight: CGFloat = 32
-    public static let filterHeight: CGFloat = 34
+    public static let inset: CGFloat = 6
+    public static let rowHeight: CGFloat = 30
+    public static let filterHeight: CGFloat = 28 + inset
 
     public static func listSize(matches: Int, showFilter: Bool) -> CGSize {
         // The no-results label takes the place of a single row.
         let rows = CGFloat(max(1, min(10, matches)))
-        return CGSize(width: 276, height: 16 + (showFilter ? filterHeight : 0) + rows * rowHeight)
+        return CGSize(width: 276, height: 2 * inset + (showFilter ? filterHeight : 0) + rows * rowHeight)
     }
 
     /// AppKit coordinates. The menu bar can auto-hide and the display can have
