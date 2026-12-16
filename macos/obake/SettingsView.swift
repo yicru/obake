@@ -8,6 +8,7 @@ import SwiftUI
 @MainActor
 final class SettingsModel: ObservableObject {
     weak var app: AppController?
+    weak var window: AppWindow?
     let preferences: Preferences
     @Published var session: Session
     @Published private var previewOptions: ExpansionPreferences?
@@ -32,11 +33,25 @@ final class SettingsModel: ObservableObject {
     var active: Shortcut? { previewing ? Shortcut() : preferences.active }
     var trialTitle: String { String(localized: folded ? "trial.question" : "trial.restored") }
 
+    // Start close to the standard form's intrinsic height before SwiftUI
+    // reports the actual laid-out rows, including wrapped text and warnings.
+    var initialHeight: CGFloat {
+        switch session.page {
+        case .settings: inline ? 620 : 800
+        case .arrange: 500
+        case .trial: 420
+        case .recovery, nil: 460
+        }
+    }
+
     func change(_ options: ExpansionPreferences) {
-        let changed = self.options.layout != options.layout
+        let previous = self.options.layout
         if previewing { previewOptions = options }
         else { app?.changeExpansion(options) }
-        if changed { refreshPermissions() }
+        if previous != options.layout {
+            refreshPermissions()
+            if previous == .inline || inline { window?.fit(contentHeight: initialHeight) }
+        }
     }
 
     func option(_ key: WritableKeyPath<ExpansionPreferences, Bool>) -> Binding<Bool> {
@@ -84,9 +99,42 @@ final class SettingsViewController: NSHostingController<SettingsView> {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func update(session: Session) {
-        let enteringSettings = session.page == .settings && model.session.page != .settings
+        let changed = session.page != model.session.page
         model.session = session
-        if enteringSettings { model.refreshPermissions() }
+        if changed {
+            if session.page == .settings { model.refreshPermissions() }
+            model.window?.fit(contentHeight: model.initialHeight)
+        }
+    }
+}
+
+// A grouped Form has a scrollable viewport. Its ideal size alone can't
+// distinguish a short list of settings from a clipped one.
+private struct FitWindow: ViewModifier {
+    let model: SettingsModel
+
+    private struct Extent: Equatable {
+        let content: CGFloat
+        let viewport: CGFloat
+    }
+
+    func body(content: Content) -> some View {
+        content.onScrollGeometryChange(for: Extent.self) { geometry in
+            Extent(content: geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom,
+                   viewport: geometry.containerSize.height)
+        } action: { previous, next in
+            // Ignore scrolling and user-initiated changes to viewport height.
+            guard next.content > 0, next.viewport > 0,
+                  next.content != previous.content || next == previous,
+                  let window = model.window else { return }
+            let height = window.contentRect(forFrameRect: window.frame).height + next.content - next.viewport
+            let page = model.session.page
+            DispatchQueue.main.async { [weak window, weak model] in
+                guard let window, let model, model.session.page == page,
+                      (window.contentViewController as? SettingsViewController)?.model === model else { return }
+                window.fit(contentHeight: height)
+            }
+        }
     }
 }
 
@@ -160,6 +208,8 @@ struct SettingsView: View {
             }
             .formStyle(.grouped)
             .toggleStyle(.switch)
+            .modifier(FitWindow(model: model))
+            SwiftUI.Divider()
             footer {
                 Button("menu.restore") { app?.restore() }
                 if model.inline {
@@ -171,6 +221,7 @@ struct SettingsView: View {
                 Spacer()
                 Button("menu.quit") { NSApp.terminate(nil) }
             }
+            .controlIdentifier("settings.footer")
         }
     }
 
@@ -306,6 +357,7 @@ struct SettingsView: View {
                     get: { !model.previewing && preferences.automaticUpdateChecksEnabled },
                     set: { if !model.previewing { preferences.automaticUpdateChecksEnabled = $0 } }
                 ))
+                .controlIdentifier("settings.updates")
             }
         }
     }
@@ -361,6 +413,7 @@ struct SettingsView: View {
                 .frame(maxWidth: .infinity)
             }
             .defaultScrollAnchor(.center, for: .alignment)
+            .modifier(FitWindow(model: model))
             footer {
                 Button(String(localized: trial ? "trial.retry" : "guide.later")) {
                     if trial { app?.openGuide() } else { app?.close() }
@@ -387,6 +440,7 @@ struct SettingsView: View {
                 Section("recovery.moveTitle") { Text("recovery.move") }
             }
             .formStyle(.grouped)
+            .modifier(FitWindow(model: model))
             footer {
                 Button("menu.quit") { app?.quit() }
                 Spacer()

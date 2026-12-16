@@ -82,24 +82,42 @@ enum Application {
     }
 }
 
-// Handle a plain Escape within the window even when no control owns focus.
 final class AppWindow: NSWindow {
-    static var settingsSize: NSSize {
-        NSSize(width: 640, height: min(738, (NSScreen.main?.visibleFrame.height ?? 780) - 36))
-    }
-
     static func make(content: SettingsViewController) -> AppWindow {
-        let window = AppWindow(contentViewController: content)
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        let window = AppWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 500),
+                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                               backing: .buffered, defer: false)
         window.titlebarAppearsTransparent = true
         window.minSize = NSSize(width: 560, height: 420)
-        window.setContentSize(settingsSize)
         window.isReleasedWhenClosed = false
         window.isRestorable = false
+        window.install(content)
         window.center()
         return window
     }
 
+    func install(_ content: SettingsViewController) {
+        contentViewController = content
+        setContentSize(NSSize(width: 640, height: content.model.initialHeight))
+        content.model.window = self
+        fit(contentHeight: content.model.initialHeight)
+    }
+
+    // Keep the top edge stationary when possible. Reserve the actual title
+    // bar height and let the form scroll only when the display is too short.
+    func fit(contentHeight: CGFloat) {
+        guard !inLiveResize, !styleMask.contains(.fullScreen),
+              let screen = screen ?? NSScreen.main else { return }
+        let bounds = screen.visibleFrame
+        let chrome = frame.height - contentRect(forFrameRect: frame).height
+        let height = min(bounds.height, max(minSize.height, ceil(contentHeight + chrome)))
+        var target = frame
+        target.origin.y = min(max(frame.maxY - height, bounds.minY), bounds.maxY - height)
+        target.size.height = height
+        if target != frame { setFrame(target, display: isVisible) }
+    }
+
+    // Handle a plain Escape even when no control owns focus.
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, event.charactersIgnoringModifiers == "\u{1b}",
            event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]),
@@ -441,13 +459,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
             window.delegate = self
             settings = NSWindowController(window: window)
             bindPreferences(to: content)
-        } else if let window = settings?.window {
+        } else if let window = settings?.window as? AppWindow {
             if window.contentViewController == nil {
                 let content = SettingsViewController(app: self, preferences: preferences, session: session)
-                window.contentViewController = content
-                window.setContentSize(AppWindow.settingsSize)
+                window.install(content)
                 if let origin = savedWindowOrigin {
-                    window.setFrameOrigin(origin)
+                    var restored = window.frame
+                    restored.origin = origin
+                    window.setFrame(window.constrainFrameRect(restored, to: window.screen), display: false)
                 } else {
                     window.center()
                 }

@@ -52,6 +52,7 @@ final class PanelPreview: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window = makePanel(visible: visible, anchor: anchor)
         }
         guard let window else { NSApp.terminate(nil); return }
+        window.appearance = NSApp.appearance
         window.delegate = self
         NSApp.activate(ignoringOtherApps: true)
         // Bypass present(), which would try to resolve and capture live items.

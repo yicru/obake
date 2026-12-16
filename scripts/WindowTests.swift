@@ -99,9 +99,14 @@ enum WindowTests {
     }
 
     static func checkGlass(_ panel: ExpansionPanel) {
+        let capsule = panel.model.options.layout == .bar && !panel.model.items.isEmpty
         guard let host = panel.contentView, let surface = host as? HostingSurface,
               surface.sizingOptions.isEmpty, host.layer?.isOpaque == false,
               host.layer?.borderWidth == 0, host.layer?.backgroundColor?.alpha == 0,
+              host.layer?.masksToBounds == true,
+              host.layer?.cornerCurve == (capsule ? .circular : .continuous),
+              host.layer?.cornerRadius == (capsule ? 22 : 20),
+              host.bounds.size == panel.frame.size,
               !panel.isOpaque, panel.backgroundColor?.alphaComponent == 0, !panel.hasShadow,
               !panel.styleMask.contains(.titled), panel.styleMask.contains(.nonactivatingPanel),
               panel.styleMask.contains(.fullSizeContentView)
@@ -149,6 +154,8 @@ enum WindowTests {
             }
             let sample = preview.makePanel(visible: visible, anchor: anchor)
             checkGlass(sample)
+            guard sample.frame.size == sample.model.size, sample.frame.maxY == anchor.y
+            else { fail("Preview must have no rectangular padding outside the glass") }
             if mode == .empty || mode == .permission {
                 guard sample.model.items.isEmpty, sample.model.accessibility == (mode == .empty)
                 else { fail("Wrong guidance preview") }
@@ -174,7 +181,7 @@ enum WindowTests {
             guard denied.model.items.isEmpty, !denied.model.hasFilter,
                   denied.model.message == String(localized: "layout.axMissing"),
                   denied.model.settingsTitle == String(localized: "login.systemSettings"),
-                  denied.surfaceFrame.height <= 110, denied.surfaceFrame.width <= 400
+                  denied.frame.height <= 110, denied.frame.width <= 400
             else { fail("Missing compact guidance for denied \(layout)") }
             var openedSettings = false
             var restored = false
@@ -190,7 +197,7 @@ enum WindowTests {
         let bar = ExpansionPanel(options: options, windows: items, visible: visible, anchor: anchor,
                                  accessibility: true)
         checkGlass(bar)
-        guard bar.surfaceFrame.height == 44, bar.surfaceFrame.width == 12 + 17 * 32 + 16 * 2,
+        guard bar.frame.height == 44, bar.frame.width == 12 + 17 * 32 + 16 * 2,
               !bar.model.hasFilter, bar.model.items.count == 17, bar.model.options.showTooltips
         else { fail("Floating bar must fit every icon with equal end insets") }
         bar.close()
@@ -199,20 +206,32 @@ enum WindowTests {
         let filtered = ExpansionPanel(options: options, windows: items, visible: visible, anchor: anchor,
                                       accessibility: true)
         checkGlass(filtered)
-        let full = filtered.surfaceFrame
+        let full = filtered.frame
         guard filtered.model.hasFilter, full.height == 354, full.maxY == anchor.y,
               PanelPlacement.innerRadius == 12, filtered.model.selection.matches.count == 17
         else { fail("Expected ten visible rows") }
         filtered.model.query = "NO MATCH"
-        guard filtered.surfaceFrame.height == 84, filtered.surfaceFrame.maxY == full.maxY,
+        guard filtered.frame.height == 84, filtered.frame.maxY == full.maxY,
               filtered.model.selection.matches.isEmpty
         else { fail("Empty result did not shrink to one row at the same anchor") }
         filtered.model.query = ""
-        guard filtered.surfaceFrame == full else { fail("Clearing did not restore the full list") }
+        guard filtered.frame == full else { fail("Clearing did not restore the full list") }
         filtered.close()
     }
 
     static func checkLayouts(_ controller: AppController, _ content: SettingsViewController) async {
+        func checkForm(_ window: NSWindow) {
+            guard let bounds = window.screen?.visibleFrame else { fail("Missing settings display") }
+            guard window.frame.minY >= bounds.minY - 1, window.frame.maxY <= bounds.maxY + 1
+            else { fail("Settings extend beyond visible screen: \(window.frame) in \(bounds)") }
+            // Only a display-limited window may need scrolling.
+            if window.frame.height < bounds.height - 1, controller.preferences.bundled {
+                guard let updates = ControlProbe.rect("settings.updates", in: window),
+                      let footer = ControlProbe.rect("settings.footer", in: window),
+                      updates.minY >= footer.maxY, updates.minY - footer.maxY < 80
+                else { fail("Settings must fit the Updates row above the footer: \(window.frame)") }
+            }
+        }
         func select(_ layout: ExpansionLayout) async {
             guard let window = content.view.window else { fail("Missing settings window") }
             window.makeKeyAndOrderFront(nil)
@@ -221,11 +240,13 @@ enum WindowTests {
                   content.model.permissions.isEmpty == (layout == .inline),
                   (ControlProbe.rect("settings.restoreHint", in: window) != nil) == (layout == .inline)
             else { fail("Incorrect controls for \(layout)") }
+            checkForm(window)
         }
         await checkPanelContent()
         guard content.model.inline, content.model.permissions.isEmpty,
               content.view.window?.titlebarAppearsTransparent == true
         else { fail("Expected Inline default and a transparent title bar") }
+        checkForm(content.view.window!)
         controller.toggle()
         guard controller.panel == nil, controller.session.divider == .wide else { fail("Inline regression") }
         controller.toggle()
@@ -312,7 +333,7 @@ enum WindowTests {
         send(126, to: test)
         send(36, to: test)
         guard choice == 1 else { fail("Up/Return chose wrong item") }
-        let top = test.surfaceFrame.maxY
+        let top = test.frame.maxY
         let searchTop = test.frame.minY + search.maxY
         guard search.minX >= symbol.maxX + 5, search.width > 120,
               ControlProbe.rect("panel.clear", in: test) == nil
@@ -321,13 +342,13 @@ enum WindowTests {
         editor.insertText("NO MATCH", replacementRange: insertion)
         editor.setMarkedText("あ", selectedRange: NSRange(location: 1, length: 0), replacementRange: insertion)
         let deadline = Date(timeIntervalSinceNow: 2)
-        while test.surfaceFrame.height != 84, Date() < deadline {
+        while test.frame.height != 84, Date() < deadline {
             try? await Task.sleep(for: .milliseconds(25))
         }
-        guard test.surfaceFrame.height == 84, test.surfaceFrame.maxY == top,
+        guard test.frame.height == 84, test.frame.maxY == top,
               let after = ControlProbe.rect("panel.filter", in: test),
               abs(test.frame.minY + after.maxY - searchTop) <= 1
-        else { fail("Typing did not resize below the search field (\(test.surfaceFrame), \(search), \(test.model.query))") }
+        else { fail("Typing did not resize below the search field (\(test.frame), \(search), \(test.model.query))") }
         guard editor.hasMarkedText(), test.firstResponder === editor
         else { fail("Filtering lost the field editor or its marked text") }
         send(53, to: test, characters: "\u{1b}")
@@ -337,7 +358,7 @@ enum WindowTests {
         send(36, to: test)
         guard choice == nil else { fail("Empty filter activated an item") }
         await click("panel.clear", in: test)
-        guard test.model.query.isEmpty, test.surfaceFrame.height == 114, test.surfaceFrame.maxY == top
+        guard test.model.query.isEmpty, test.frame.height == 114, test.frame.maxY == top
         else { fail("Clear did not restore the filtered panel") }
         send(53, to: test)
         guard !test.isVisible else { fail("Escape failed to close panel") }

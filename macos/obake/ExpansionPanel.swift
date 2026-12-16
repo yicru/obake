@@ -20,18 +20,18 @@ private enum PanelStyle {
     static func barWidth(_ count: Int) -> CGFloat {
         (diameter + spacing) * CGFloat(count) - spacing
     }
+
+    static func barGlass(for scheme: ColorScheme) -> Glass {
+        scheme == .dark ? .regular.tint(Color(nsColor: .windowBackgroundColor)) : .regular
+    }
 }
 
-// AppKit owns the screen coordinates and key events. The only painted surface
-// is the SwiftUI shape, inset from the window edges for its optical effects.
+// Keep the window exactly as large as the glass. Its built-in shadow otherwise
+// extends into transparent padding and stops abruptly at the window boundary.
 @MainActor
 class GlassPanel: NSPanel {
-    var surfaceFrame: CGRect {
-        frame.insetBy(dx: PanelPlacement.margin, dy: PanelPlacement.margin)
-    }
-
     init(surface: CGRect) {
-        super.init(contentRect: surface.insetBy(dx: -PanelPlacement.margin, dy: -PanelPlacement.margin),
+        super.init(contentRect: surface,
                    styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
                    backing: .buffered, defer: false)
         isReleasedWhenClosed = false
@@ -44,15 +44,20 @@ class GlassPanel: NSPanel {
         animationBehavior = .none
     }
 
-    func host<Content: View>(_ view: Content) {
-        let host = NSHostingView(rootView: view.padding(PanelPlacement.margin))
+    func host<Content: View>(_ view: Content, capsule: Bool) {
+        let host = NSHostingView(rootView: view)
         host.sizingOptions = []
         host.safeAreaRegions = []
         host.wantsLayer = true
-        host.layer?.isOpaque = false
-        host.layer?.backgroundColor = NSColor.clear.cgColor
         host.focusRingType = .none
         contentView = host
+        // Clip the entire hosting layer, including the system backdrop and
+        // specular effects outside the SwiftUI content. No window shadow.
+        host.layer?.isOpaque = false
+        host.layer?.backgroundColor = NSColor.clear.cgColor
+        host.layer?.cornerCurve = capsule ? .circular : .continuous
+        host.layer?.cornerRadius = capsule ? frame.height / 2 : PanelPlacement.radius
+        host.layer?.masksToBounds = true
     }
 }
 
@@ -151,6 +156,7 @@ private struct ExpansionMenu: View {
     @ObservedObject var model: PanelModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var colorScheme
     @State private var appeared = false
 
     var body: some View {
@@ -162,8 +168,9 @@ private struct ExpansionMenu: View {
                 list
                     .glassEffect(.regular, in: .rect(cornerRadius: PanelPlacement.radius))
             } else {
-                bar
-                    .glassEffect(.regular, in: .capsule)
+                // Small icon-only glass can adapt to a bright backdrop even
+                // in Dark Mode. Give it a neutral, appearance-aware tint.
+                bar.glassEffect(PanelStyle.barGlass(for: colorScheme), in: .capsule)
             }
         }
         .font(.system(size: 13))
@@ -323,7 +330,7 @@ final class ExpansionPanel: GlassPanel {
         super.init(surface: targetFrame)
         title = String(localized: "layout.title")
         model.panel = self
-        host(ExpansionMenu(model: model))
+        host(ExpansionMenu(model: model), capsule: options.layout == .bar && !model.items.isEmpty)
     }
 
     func present() {
@@ -398,15 +405,14 @@ final class ExpansionPanel: GlassPanel {
         // A keystroke can reverse the destination before the first animation frame.
         guard next != targetFrame else { return }
         targetFrame = next
-        let target = next.insetBy(dx: -PanelPlacement.margin, dy: -PanelPlacement.margin)
         if isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.1
                 context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                animator().setFrame(target, display: true)
+                animator().setFrame(next, display: true)
             }
         } else {
-            setFrame(target, display: true)
+            setFrame(next, display: true)
         }
     }
 
@@ -421,14 +427,14 @@ final class ExpansionPanel: GlassPanel {
             let name = model.items[index].name
             let font = NSFont.systemFont(ofSize: 11.5)
             let width = min(260, ceil((name as NSString).size(withAttributes: [.font: font]).width) + 24)
-            let anchor = CGPoint(x: NSEvent.mouseLocation.x + width / 2, y: surfaceFrame.minY - 6)
+            let anchor = CGPoint(x: NSEvent.mouseLocation.x + width / 2, y: self.frame.minY - 6)
             let frame = PanelPlacement.frame(size: CGSize(width: width, height: 26),
                                              visible: availableFrame, anchor: anchor)
             let tip = GlassPanel(surface: frame)
             tip.ignoresMouseEvents = true
             tip.host(Text(name).font(.system(size: 11.5)).lineLimit(1)
                 .padding(.horizontal, 10).frame(maxWidth: .infinity, maxHeight: .infinity)
-                .glassEffect(.regular, in: .capsule))
+                .glassEffect(.regular, in: .capsule), capsule: true)
             tip.orderFrontRegardless()
             tooltip = tip
         }
