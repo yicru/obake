@@ -88,14 +88,24 @@ enum WindowTests {
         fixture.button?.title = "T"
         try? await Task.sleep(for: .milliseconds(250))
         guard let window = fixture.button?.window else { fail("Missing status fixture") }
-        let added = StatusWindow.read().filter { !existing.contains($0.id) }
-        print("Status fixture before fold: \(window.frame), local \(window.windowNumber), added \(added), pid \(getpid())")
-        fflush(stdout)
+        func fixtureRect() -> CGRect {
+            let frame = window.frame
+            return CGRect(x: frame.minX, y: NSScreen.screens[0].frame.maxY - frame.maxY,
+                          width: frame.width, height: frame.height)
+        }
+        guard let original = StatusWindow.read().first(where: {
+            !existing.contains($0.id) && $0.matches(fixtureRect())
+        }) else { fail("Cannot match the AppKit fixture to a Quartz status window") }
         bar.performClick(nil)
         try? await Task.sleep(for: .milliseconds(250))
-        let folded = StatusWindow.read().filter { !existing.contains($0.id) }
-        print("Status fixture after fold: \(window.frame), added \(folded)")
-        fflush(stdout)
+        guard let folded = original.current, folded.matches(fixtureRect()), !folded.onScreen,
+              StatusWindow.read().filter({ $0.id == original.id }).count == 1 else {
+            fail("Lost the fixture after moving it off screen")
+        }
+        if original.pid != getpid(), !controller.hiddenWindows().contains(folded) {
+            fail("The panel did not discover the folded replica")
+        }
+        print("Matched the status fixture before and after folding")
         guard controller.preferences.expansion.layout == .bar, content.layoutDetails?.isHidden == false,
               controller.session.divider == .wide else { fail("Floating bar did not fold") }
         controller.toggle()

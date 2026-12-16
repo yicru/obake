@@ -52,6 +52,15 @@ struct MenuBarCoreTests {
         #expect(ItemSelection([]).selected == nil)
     }
 
+    @Test func resolvingProxyNamesPreservesSelectionAndReappliesSearch() {
+        var selection = ItemSelection(["Host", "Host"])
+        selection.move(up: false)
+        selection.updateNames(["Mail", "Clock"], query: "")
+        #expect(selection.selected == 1)
+        selection.updateNames(["Mail", "Clock"], query: "mail")
+        #expect(selection.matches == [0] && selection.selected == 0)
+    }
+
     @Test func panelStaysInsideTheChosenScreenAndBelowTheMenuBar() {
         let visible = CGRect(x: -1200, y: 50, width: 1200, height: 800)
         let size = CGSize(width: 220, height: 120)

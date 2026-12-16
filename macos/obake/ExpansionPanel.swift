@@ -40,7 +40,10 @@ private final class RowsView: NSView {
 @MainActor
 final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
     private let options: ExpansionPreferences
-    private let items: [PanelItem]
+    private var items: [PanelItem]
+    private var discovery: Task<Void, Never>?
+    private var pendingChoice: Int?
+    private var captured = Set<CGWindowID>()
     private var selection: ItemSelection
     private let scroll = NSScrollView()
     private let rows = RowsView()
@@ -132,14 +135,11 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
         for (index, item) in items.enumerated() {
             let button = PanelButton(frame: .zero)
             button.isBordered = false
-            button.title = list ? "  " + item.name : ""
-            button.image = item.icon
+            configure(button, for: item)
             button.imagePosition = list ? .imageLeading : .imageOnly
             button.imageScaling = .scaleProportionallyDown
             button.alignment = list ? .left : .center
             button.cell?.lineBreakMode = .byTruncatingTail
-            button.setAccessibilityLabel(item.name)
-            if !list && options.showTooltips { button.toolTip = item.name }
             button.tag = index
             button.target = self
             button.action = #selector(choose(_:))
@@ -153,16 +153,52 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
         makeKeyAndOrderFront(nil)
         if let search { makeFirstResponder(search) }
         let targets = items.map(\.window)
+        resolveOwners(targets)
         snapshots = Task { [weak self] in
             await StatusSnapshots.load(targets) { [weak self] id, image in
                 guard let self, !closing, let index = items.firstIndex(where: { $0.window.id == id }) else {
                     return
                 }
+                captured.insert(id)
                 let scale = 18 / CGFloat(max(image.width, image.height))
                 let size = NSSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
                 buttons[index].image = NSImage(cgImage: image, size: size)
             }
         }
+    }
+
+    private func resolveOwners(_ targets: [StatusWindow]) {
+        guard !targets.isEmpty, PanelPermission.accessibility.granted else { return }
+        let applications = NSWorkspace.shared.runningApplications.compactMap { app -> pid_t? in
+            guard app.activationPolicy != .prohibited, !app.isTerminated,
+                  app.processIdentifier != getpid() else { return nil }
+            return app.processIdentifier
+        }
+        discovery = Task { [weak self] in
+            // A toggle from Show All may still be folding the divider.
+            if targets.contains(where: { $0.onScreen }) { try? await Task.sleep(for: .milliseconds(100)) }
+            let owners = await StatusWindow.resolve(targets, applications: applications)
+            guard !Task.isCancelled, let self, !closing else { return }
+            discovery = nil
+            for index in items.indices {
+                var window = items[index].window
+                guard let pid = owners[window.id] else { continue }
+                window.sourcePID = pid
+                items[index] = PanelItem(window: window)
+                configure(buttons[index], for: items[index])
+            }
+            selection.updateNames(items.map(\.name), query: search?.stringValue ?? "")
+            layoutRows()
+            if let pendingChoice { onChoose?(items[pendingChoice].window) }
+        }
+    }
+
+    private func configure(_ button: NSButton, for item: PanelItem) {
+        let list = options.layout == .list
+        button.title = list ? "  " + item.name : ""
+        if !captured.contains(item.window.id) { button.image = item.icon }
+        button.setAccessibilityLabel(item.name)
+        if !list && options.showTooltips { button.toolTip = item.name }
     }
 
     private func layoutRows() {
@@ -194,6 +230,7 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
     }
 
     func controlTextDidChange(_ notification: Notification) {
+        pendingChoice = nil
         selection.filter(search?.stringValue ?? "")
         layoutRows()
     }
@@ -220,7 +257,11 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
 
     @objc private func choose(_ sender: NSButton) {
         guard !closing else { return }
-        onChoose?(items[sender.tag].window)
+        if discovery != nil {
+            pendingChoice = sender.tag
+        } else {
+            onChoose?(items[sender.tag].window)
+        }
     }
 
     @objc private func settings() { onSettings?() }
@@ -234,6 +275,8 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
     override func close() {
         guard !closing else { return }
         closing = true
+        discovery?.cancel()
+        discovery = nil
         snapshots?.cancel()
         snapshots = nil
         super.close()

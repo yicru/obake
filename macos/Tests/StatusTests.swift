@@ -26,6 +26,14 @@ struct StatusTests {
                                     beforeFolding: originals, ownPID: 42).map(\.id) == [1])
     }
 
+    @Test func aReplicaMatchesItsInsetStatusButtonButNotItsNeighbour() {
+        let replica = StatusWindow(id: 34, pid: 99, frame: CGRect(x: 697, y: 2, width: 36, height: 26),
+                                   onScreen: true)
+        #expect(replica.matches(CGRect(x: 695, y: 0, width: 40, height: 30)))
+        #expect(!replica.matches(CGRect(x: 735, y: 0, width: 24, height: 30)))
+        #expect(!replica.matches(.zero))
+    }
+
     @Test func placeholderScreenshotsKeepTheAppIcon() throws {
         let context = try #require(CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8,
                                              bytesPerRow: 64, space: CGColorSpaceCreateDeviceRGB(),

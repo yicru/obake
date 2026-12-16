@@ -74,37 +74,80 @@ struct StatusWindow: Equatable, Sendable {
         Self.read().first { $0.id == id && $0.pid == pid }
     }
 
+    // macOS 26 can host many apps' status windows in one process. Keep the
+    // server PID for CG/ScreenCaptureKit and resolve the app PID independently.
+    var sourcePID: pid_t?
+
+    func matches(_ rect: CGRect) -> Bool {
+        // The replica can have a two-point inset relative to the AX frame.
+        !rect.isEmpty && abs(frame.midX - rect.midX) <= 3 && abs(frame.midY - rect.midY) <= 3
+            && rect.width <= frame.width + 8 && rect.height <= frame.height + 8
+    }
+
+    private static func extras(in pid: pid_t) -> [(AXUIElement, CGRect)] {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.12)
+        guard let extras = attribute(app, kAXExtrasMenuBarAttribute),
+              CFGetTypeID(extras) == AXUIElementGetTypeID() else { return [] }
+        let bar = extras as! AXUIElement
+        AXUIElementSetMessagingTimeout(bar, 0.12)
+        guard let children = attribute(bar, kAXChildrenAttribute) as? [AXUIElement] else { return [] }
+        return children.compactMap { element in
+            guard !Task.isCancelled else { return nil }
+            AXUIElementSetMessagingTimeout(element, 0.12)
+            var point = CGPoint.zero
+            var size = CGSize.zero
+            guard let position = attribute(element, kAXPositionAttribute),
+                  let dimensions = attribute(element, kAXSizeAttribute),
+                  CFGetTypeID(position) == AXValueGetTypeID(),
+                  CFGetTypeID(dimensions) == AXValueGetTypeID(),
+                  AXValueGetValue(position as! AXValue, .cgPoint, &point),
+                  AXValueGetValue(dimensions as! AXValue, .cgSize, &size) else { return nil }
+            return (element, CGRect(origin: point, size: size))
+        }
+    }
+
+    static func resolve(_ targets: [Self], applications: [pid_t]) async -> [CGWindowID: pid_t] {
+        guard AXIsProcessTrusted(), !Task.isCancelled else { return [:] }
+        // The divider can have moved since the user opened the panel.
+        let live = read().filter { window in
+            targets.contains { $0.id == window.id && $0.pid == window.pid }
+        }
+        guard !live.isEmpty else { return [:] }
+        // Bound concurrent IPC. Pass only values back to the panel, never AX objects.
+        return await withTaskGroup(of: [(CGWindowID, pid_t)].self) { group in
+            for offset in 0..<4 {
+                group.addTask {
+                    var pairs: [(CGWindowID, pid_t)] = []
+                    for index in stride(from: offset, to: applications.count, by: 4) {
+                        guard !Task.isCancelled else { break }
+                        let pid = applications[index]
+                        for (_, frame) in extras(in: pid) {
+                            let windows = live.filter { $0.matches(frame) }
+                            if windows.count == 1, let window = windows.first, pid != window.pid {
+                                pairs.append((window.id, pid))
+                            }
+                        }
+                    }
+                    return pairs
+                }
+            }
+            var owners: [CGWindowID: Set<pid_t>] = [:]
+            for await pairs in group {
+                for (id, pid) in pairs { owners[id, default: []].insert(pid) }
+            }
+            return owners.compactMapValues { $0.count == 1 ? $0.first : nil }
+        }
+    }
+
     enum Activation { case sent, unsupported, uncertain, unavailable }
 
     // AX IPC can block when a target enters its menu tracking loop. Run it away
     // from AppKit and never double-click on a timeout (the press may have landed).
     nonisolated func press() async -> Activation {
         guard !Task.isCancelled, AXIsProcessTrusted(), let current else { return .unavailable }
-        let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, 0.4)
-        guard let extras = Self.attribute(app, kAXExtrasMenuBarAttribute),
-              CFGetTypeID(extras) == AXUIElementGetTypeID() else { return .unsupported }
-        let bar = extras as! AXUIElement
-        AXUIElementSetMessagingTimeout(bar, 0.4)
-        guard let children = Self.attribute(bar, kAXChildrenAttribute) as? [AXUIElement] else {
-            return .unsupported
-        }
-        let matches = children.filter { element in
-            guard !Task.isCancelled else { return false }
-            AXUIElementSetMessagingTimeout(element, 0.4)
-            var point = CGPoint.zero
-            var size = CGSize.zero
-            guard let position = Self.attribute(element, kAXPositionAttribute),
-                  let dimensions = Self.attribute(element, kAXSizeAttribute),
-                  CFGetTypeID(position) == AXValueGetTypeID(),
-                  CFGetTypeID(dimensions) == AXValueGetTypeID(),
-                  AXValueGetValue(position as! AXValue, .cgPoint, &point),
-                  AXValueGetValue(dimensions as! AXValue, .cgSize, &size) else { return false }
-            let rect = CGRect(origin: point, size: size)
-            return rect.contains(CGPoint(x: current.frame.midX, y: current.frame.midY))
-                && current.frame.contains(CGPoint(x: rect.midX, y: rect.midY))
-        }
-        guard matches.count == 1, let item = matches.first else { return .unsupported }
+        let matches = Self.extras(in: sourcePID ?? pid).filter { current.matches($0.1) }
+        guard matches.count == 1, let item = matches.first?.0 else { return .unsupported }
         guard !Task.isCancelled, self.current?.frame == current.frame else { return .unavailable }
         AXUIElementSetMessagingTimeout(item, 0.6)
         var result = AXUIElementPerformAction(item, kAXPressAction as CFString)
@@ -154,7 +197,7 @@ struct PanelItem {
 
     @MainActor init(window: StatusWindow) {
         self.window = window
-        let app = NSRunningApplication(processIdentifier: window.pid)
+        let app = NSRunningApplication(processIdentifier: window.sourcePID ?? window.pid)
         name = app?.localizedName ?? app?.bundleIdentifier ?? String(localized: "panel.unknown")
         let fallback = app?.icon ?? NSImage(systemSymbolName: "app", accessibilityDescription: name)
         icon = fallback?.copy() as? NSImage ?? NSApp.applicationIconImage

@@ -219,8 +219,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         let changedLayout = options.layout != preferences.expansion.layout
         preferences.expansion = options
         if changedLayout {
-            restore()
-            if options.layout != .inline { foldForPanel() }
+            if options.layout == .inline { restore() }
+            else { foldForPanel() }
         }
     }
 
@@ -269,18 +269,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         return CGRect(x: frame.minX, y: height - frame.maxY, width: frame.width, height: frame.height)
     }
 
-    private func hiddenWindows() -> [StatusWindow] {
+    func hiddenWindows() -> [StatusWindow] {
         guard let window = separator.button?.window, let screen = window.screen ?? NSScreen.main else { return [] }
         let windows = StatusWindow.read()
-        // Replicated status buttons can have a negative local NSWindow number.
-        // Their AppKit frame is still usable even without a public Quartz ID.
+        // On macOS 26 the replicated status button's local NSWindow number
+        // can exceed UInt32.max. It is not the replica's Quartz ID.
         let divider = quartzRect(window.frame)
-        let hidden = StatusWindow.hidden(in: windows, divider: divider, display: quartzRect(screen.frame),
-                                         beforeFolding: beforeFolding)
-        #if WINDOW_TEST
-        print("Divider frame \(divider), local number \(window.windowNumber), candidates \(hidden.count)")
-        #endif
-        return hidden
+        return StatusWindow.hidden(in: windows, divider: divider, display: quartzRect(screen.frame),
+                                   beforeFolding: beforeFolding)
     }
 
     private func activate(_ item: StatusWindow) {

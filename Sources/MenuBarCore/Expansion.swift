@@ -36,7 +36,7 @@ public struct ExpansionPreferences: Equatable, Sendable {
 
 /// Indices always refer to the unfiltered snapshot. An app can own several items.
 public struct ItemSelection: Sendable {
-    private let names: [String]
+    private var names: [String]
     public private(set) var matches: [Int]
     public private(set) var selected: Int?
 
@@ -44,6 +44,11 @@ public struct ItemSelection: Sendable {
         self.names = names
         matches = Array(names.indices)
         selected = matches.first
+    }
+
+    public mutating func updateNames(_ names: [String], query: String) {
+        self.names = names
+        filter(query)
     }
 
     public mutating func filter(_ text: String) {
