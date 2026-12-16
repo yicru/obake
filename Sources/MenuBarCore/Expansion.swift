@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 public enum ExpansionLayout: String, CaseIterable, Sendable {
     case inline, bar, list
