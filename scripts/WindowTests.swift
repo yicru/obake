@@ -220,17 +220,31 @@ enum WindowTests {
     }
 
     static func checkLayouts(_ controller: AppController, _ content: SettingsViewController) async {
-        func checkForm(_ window: NSWindow) {
+        func checkForm(_ window: NSWindow) async {
             guard let bounds = window.screen?.visibleFrame else { fail("Missing settings display") }
-            guard window.frame.minY >= bounds.minY - 1, window.frame.maxY <= bounds.maxY + 1
-            else { fail("Settings extend beyond visible screen: \(window.frame) in \(bounds)") }
-            // Only a display-limited window may need scrolling.
-            if window.frame.height < bounds.height - 1, controller.preferences.bundled {
-                guard let updates = ControlProbe.rect("settings.updates", in: window),
-                      let footer = ControlProbe.rect("settings.footer", in: window),
-                      updates.minY >= footer.maxY, updates.minY - footer.maxY < 80
-                else { fail("Settings must fit the Updates row above the footer: \(window.frame)") }
-            }
+            // Form can replace its row hosts asynchronously after collapsing
+            // a section. Wait for the final row and the footer to settle.
+            let deadline = Date(timeIntervalSinceNow: 2)
+            let layout = content.model.options.layout
+            var details = ""
+            repeat {
+                let updates = ControlProbe.rect("settings.updates", in: window)
+                let footer = ControlProbe.rect("settings.footer", in: window)
+                details = "\(layout) frame=\(window.frame) screen=\(bounds) updates=\(String(describing: updates)) footer=\(String(describing: footer))"
+                let onScreen = window.frame.minY >= bounds.minY - 1 && window.frame.maxY <= bounds.maxY + 1
+                if onScreen {
+                    if window.frame.height >= bounds.height - 1 {
+                        print("Display-limited settings: \(details)")
+                        return
+                    }
+                    if let updates, let footer, updates.minY >= footer.maxY, updates.minY - footer.maxY < 80 {
+                        print("Fitted settings: \(details)")
+                        return
+                    }
+                }
+                try? await Task.sleep(for: .milliseconds(50))
+            } while Date() < deadline
+            fail("Settings must fit the Updates row above the footer: \(details)")
         }
         func select(_ layout: ExpansionLayout) async {
             guard let window = content.view.window else { fail("Missing settings window") }
@@ -240,13 +254,13 @@ enum WindowTests {
                   content.model.permissions.isEmpty == (layout == .inline),
                   (ControlProbe.rect("settings.restoreHint", in: window) != nil) == (layout == .inline)
             else { fail("Incorrect controls for \(layout)") }
-            checkForm(window)
+            await checkForm(window)
         }
         await checkPanelContent()
         guard content.model.inline, content.model.permissions.isEmpty,
               content.view.window?.titlebarAppearsTransparent == true
         else { fail("Expected Inline default and a transparent title bar") }
-        checkForm(content.view.window!)
+        await checkForm(content.view.window!)
         controller.toggle()
         guard controller.panel == nil, controller.session.divider == .wide else { fail("Inline regression") }
         controller.toggle()
