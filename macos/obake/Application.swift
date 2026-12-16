@@ -310,7 +310,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
                 let alert = NSAlert()
                 alert.messageText = String(localized: "panel.failed")
                 alert.informativeText = String(localized: "panel.manual")
-                alert.beginSheetModal(for: window)
+                await alert.beginSheetModal(for: window)
             }
         }
     }
