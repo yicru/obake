@@ -294,13 +294,21 @@ enum WindowTests {
         guard let editor = search.currentEditor() as? NSTextView else { fail("Missing field editor") }
         let top = test.frame.maxY
         let searchTop = test.frame.minY + search.frame.maxY
-        editor.setMarkedText("みつからない", selectedRange: NSRange(location: 0, length: 0),
-                             replacementRange: NSRange(location: NSNotFound, length: 0))
-        try? await Task.sleep(for: .milliseconds(250))
-        guard editor.hasMarkedText(), search.currentEditor() === editor,
-              test.frame.height == 76, test.frame.maxY == top,
+        // Committed input drives the filter. Start composing the next word
+        // while the panel is shrinking. Marked text alone need not notify
+        // the field delegate until the input method commits the composition.
+        let insertion = NSRange(location: NSNotFound, length: 0)
+        editor.insertText("NO MATCH", replacementRange: insertion)
+        editor.setMarkedText("あ", selectedRange: NSRange(location: 1, length: 0), replacementRange: insertion)
+        let deadline = Date(timeIntervalSinceNow: 2)
+        while test.frame.height != 76, Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        guard test.frame.height == 76, test.frame.maxY == top,
               test.frame.minY + search.frame.maxY == searchTop
-        else { fail("Filtering displaced the editor or lost marked text (\(test.frame))") }
+        else { fail("Typing did not resize below the search field (\(test.frame), \(search.frame))") }
+        guard editor.hasMarkedText(), search.currentEditor() === editor
+        else { fail("Filtering lost the field editor or its marked text") }
         send(53)
         guard test.isVisible else { fail("Escape closed the panel during composition") }
         editor.unmarkText()

@@ -202,7 +202,6 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
             field.isBordered = false
             field.drawsBackground = false
             field.focusRingType = .none
-            field.centersPlaceholder = false
             field.font = .systemFont(ofSize: 13)
             field.textColor = .labelColor
             field.placeholderString = String(localized: "panel.filter")
