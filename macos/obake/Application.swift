@@ -117,7 +117,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     private var savedWindowOrigin: NSPoint?
     private var shortcutRefresh: Timer?
     private(set) var panel: ExpansionPanel?
-    private var beforeFolding = [StatusWindow]()
+    private var beforeFolding: [(display: CGRect, items: [StatusWindow])] = []
     private var activation: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -235,12 +235,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
             return
         }
         guard activation == nil else { return }
-        let windows = hiddenWindows()
-        foldForPanel(snapshot: windows)
         let mouse = NSEvent.mouseLocation
         let button = control.button?.window
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) })
                 ?? button?.screen ?? NSScreen.main else { return }
+        let snapshot = StatusWindow.read()
+        let windows = hiddenWindows(on: screen, snapshot: snapshot)
+        foldForPanel(snapshot: snapshot)
         let bounds = screen.frame
         let bar = max(NSStatusBar.system.thickness, screen.safeAreaInsets.top)
         // AppKit may report the button on a different display from its replica.
@@ -254,13 +255,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         view.onClose = { [weak self] in self?.panel = nil }
         view.onSettings = { [weak self] in self?.openPreferences() }
         view.onRestore = { [weak self] in self?.restore() }
-        view.onChoose = { [weak self] in self?.activate($0) }
+        let display = quartzRect(bounds)
+        view.onChoose = { [weak self] in self?.activate($0, on: display) }
         view.present()
     }
 
     private func foldForPanel(snapshot: [StatusWindow]? = nil) {
         guard session.divider == .normal else { return }
-        beforeFolding = snapshot ?? hiddenWindows()
+        let windows = snapshot ?? StatusWindow.read()
+        beforeFolding = NSScreen.screens.map { screen in
+            (quartzRect(screen.frame), hiddenWindows(on: screen, snapshot: windows))
+        }
         session.toggle()
     }
 
@@ -269,17 +274,31 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         return CGRect(x: frame.minX, y: height - frame.maxY, width: frame.width, height: frame.height)
     }
 
-    func hiddenWindows() -> [StatusWindow] {
-        guard let window = separator.button?.window, let screen = window.screen ?? NSScreen.main else { return [] }
-        let windows = StatusWindow.read()
-        // On macOS 26 the replicated status button's local NSWindow number
-        // can exceed UInt32.max. It is not the replica's Quartz ID.
-        let divider = quartzRect(window.frame)
-        return StatusWindow.hidden(in: windows, divider: divider, display: quartzRect(screen.frame),
-                                   beforeFolding: beforeFolding)
+    func hiddenWindows(on target: NSScreen? = nil, snapshot: [StatusWindow]? = nil) -> [StatusWindow] {
+        guard let window = separator.button?.window else { return [] }
+        // The wide divider can span two displays. Its right edge stays on the
+        // originating menu bar even when most of its area is on the left display.
+        let edge = CGPoint(x: window.frame.maxX - 1, y: window.frame.midY)
+        let screens = NSScreen.screens
+        guard let origin = screens.first(where: { $0.frame.contains(edge) }) ?? window.screen else { return [] }
+        let screen = target ?? origin
+        let display = quartzRect(screen.frame)
+        // The replicated status button's local NSWindow number can exceed
+        // UInt32.max. Measure relative to the right edge, never cast it to a CG ID.
+        var divider = quartzRect(window.frame)
+        if screen != origin {
+            divider.origin.x += screen.frame.maxX - origin.frame.maxX
+            divider.origin.y = display.minY
+            let menuHeight = screen.frame.maxY - screen.visibleFrame.maxY
+            if menuHeight > 0 { divider.size.height = menuHeight }
+        }
+        let prior = beforeFolding.first { $0.display == display }?.items ?? []
+        return StatusWindow.hidden(in: snapshot ?? StatusWindow.read(), divider: divider, display: display,
+                                   beforeFolding: session.divider == .wide ? prior : [],
+                                   multipleDisplays: screens.count > 1)
     }
 
-    private func activate(_ item: StatusWindow) {
+    private func activate(_ item: StatusWindow, on display: CGRect) {
         guard activation == nil else { return }
         guard PanelPermission.accessibility.granted else {
             openPreferences()
@@ -299,8 +318,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
                 session.restore()
                 try? await Task.sleep(for: .milliseconds(180))
                 guard !Task.isCancelled else { return }
-                if let screen = separator.button?.window?.screen,
-                   item.clickIfVisible(on: quartzRect(screen.frame)) {
+                if item.clickIfVisible(on: display) {
                     try? await Task.sleep(for: .milliseconds(350))
                     if !Task.isCancelled { foldForPanel() }
                     return

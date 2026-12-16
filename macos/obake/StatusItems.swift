@@ -55,18 +55,20 @@ struct StatusWindow: Equatable, Sendable {
     }
 
     static func hidden(in windows: [Self], divider: CGRect, display: CGRect,
-                       beforeFolding: [Self], ownPID: pid_t = getpid()) -> [Self] {
+                       beforeFolding: [Self], multipleDisplays: Bool = false, ownPID: pid_t = getpid()) -> [Self] {
         windows.filter { item in
             guard item.pid != ownPID, abs(item.frame.midY - divider.midY) <= 3,
                   abs(item.frame.height - divider.height) <= 6,
                   item.frame.maxX <= divider.maxX, item.frame.width < display.width else { return false }
-            // Window Server may retain the last on-screen frame for an ordered-out
-            // status item. Only accept that frame for a previously identified ID.
-            if !item.onScreen && beforeFolding.contains(where: { $0.id == item.id && $0.pid == item.pid }) {
-                return true
+            if !item.onScreen {
+                // A replica parked at negative x can lie inside the display to
+                // the left. Only a snapshot taken before folding establishes
+                // display membership when more than one menu bar is present.
+                if beforeFolding.contains(where: { $0.id == item.id && $0.pid == item.pid }) { return true }
+                return !multipleDisplays && item.frame.maxX <= divider.minX + 1
             }
-            guard item.frame.maxX <= divider.minX + 1 else { return false }
-            return !item.onScreen || display.contains(CGPoint(x: item.frame.midX, y: item.frame.midY))
+            return item.frame.maxX <= divider.minX + 1
+                && display.contains(CGPoint(x: item.frame.midX, y: item.frame.midY))
         }.sorted { $0.frame.minX < $1.frame.minX }
     }
 

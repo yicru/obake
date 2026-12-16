@@ -19,6 +19,18 @@ struct StatusTests {
         #expect(hidden.map(\.id) == [2, 1])
     }
 
+    @Test func alignedDisplaysKeepOnlyPreviouslyIdentifiedReplicas() {
+        let normal = CGRect(x: 1280, y: 0, width: 20, height: 24)
+        let originals = [item(1, 1200, visible: true), item(2, -240, visible: true), item(3, -1800)]
+        let prior = StatusWindow.hidden(in: originals, divider: normal, display: screen,
+                                        beforeFolding: [], multipleDisplays: true)
+        #expect(prior.map(\.id) == [1])
+        let folded = [item(1, -240), item(2, -1680), item(3, -1800), item(1, -240, pid: 99)]
+        let hidden = StatusWindow.hidden(in: folded, divider: divider, display: screen,
+                                         beforeFolding: prior, multipleDisplays: true)
+        #expect(hidden == [folded[0]])
+    }
+
     @Test func orderedOutWindowsMustMatchBothOwnerAndID() {
         let originals = [item(1, 1200, visible: true), item(2, 1170, visible: true)]
         let windows = [item(1, 1200), item(2, 1170, pid: 21), item(3, 1140)]
