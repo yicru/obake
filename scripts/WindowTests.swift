@@ -73,14 +73,13 @@ enum WindowTests {
         let visible = CGRect(x: 0, y: 0, width: 1400, height: 900)
         let anchor = CGPoint(x: 1300, y: 850)
         // The same host can supply all 17 windows on macOS 26.
-        let items = (1...17).map { PanelItem(window: StatusWindow(id: UInt32($0), pid: getpid(),
-                                                                  frame: .zero, onScreen: false)) }
+        let items = (1...17).map { StatusWindow(id: UInt32($0), pid: getpid(), frame: .zero, onScreen: false) }
         var options = ExpansionPreferences()
         options.showFilter = true
         options.closeOnBlur = false
         for layout in [ExpansionLayout.bar, .list] {
             options.layout = layout
-            let denied = ExpansionPanel(options: options, items: items, visible: visible, anchor: anchor,
+            let denied = ExpansionPanel(options: options, windows: items, visible: visible, anchor: anchor,
                                         accessibility: false)
             guard let surface = denied.contentView else { fail("Missing permission panel") }
             let actions = surface.subviews.compactMap { $0 as? NSButton }
@@ -94,9 +93,17 @@ enum WindowTests {
                 !actions.allSatisfy({ surface.bounds.contains($0.frame) && !$0.isHidden }) {
                 issues.append("\(layout) needs a direct System Settings action and Show All")
             }
+            var openedSettings = false
+            var restored = false
+            denied.onSettings = { openedSettings = true }
+            denied.onRestore = { restored = true }
+            actions.first { $0.title == String(localized: "login.systemSettings") }?.performClick(nil)
+            if !openedSettings || restored { issues.append("System Settings button did not request access") }
+            actions.first { $0.title == String(localized: "menu.restore") }?.performClick(nil)
+            if !restored { issues.append("Show All button did not restore the divider") }
             denied.close()
         }
-        let filtered = ExpansionPanel(options: options, items: items, visible: visible, anchor: anchor,
+        let filtered = ExpansionPanel(options: options, windows: items, visible: visible, anchor: anchor,
                                       accessibility: true)
         guard let field = filtered.search,
               let scroll = filtered.contentView?.subviews.compactMap({ $0 as? NSScrollView }).first
@@ -107,12 +114,13 @@ enum WindowTests {
         field.stringValue = "NO MATCH"
         filtered.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
         if filtered.frame.height != full.height - 9 * 32 || filtered.frame.maxY != full.maxY ||
-            scroll.frame.height != 32 || field.frame.maxY + 9 * 32 != searchY {
+            scroll.frame.height != 32 || scroll.hasVerticalScroller || field.frame.maxY + 9 * 32 != searchY {
             issues.append("Empty result did not shrink to one row at the same anchor (\(filtered.frame.height) pt)")
         }
         field.stringValue = ""
         filtered.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
-        if filtered.frame != full || field.frame.maxY != searchY || scroll.frame.height != 320 {
+        if filtered.frame != full || field.frame.maxY != searchY ||
+            scroll.frame.height != 320 || !scroll.hasVerticalScroller {
             issues.append("Clearing the filter did not restore the full list")
         }
         filtered.close()
@@ -155,6 +163,16 @@ enum WindowTests {
         guard let original = StatusWindow.read().first(where: {
             !existing.contains($0.id) && $0.matches(fixtureRect())
         }) else { fail("Cannot match the AppKit fixture to a Quartz status window") }
+        if NSRunningApplication(processIdentifier: original.pid)?.bundleIdentifier?.lowercased() == "com.apple.controlcenter" {
+            let unknown = PanelItem(window: original, position: 2)
+            guard unknown.name == formatted("panel.unknown", 2), unknown.icon.isValid
+            else { fail("Unidentified item was presented as Control Center") }
+        }
+        var resolved = original
+        resolved.sourcePID = getpid()
+        let owner = PanelItem(window: resolved, position: 2)
+        guard owner.name == NSRunningApplication.current.localizedName, owner.icon.isValid
+        else { fail("Missing resolved app name or icon before screen capture") }
         bar.performClick(nil)
         if showsRestoreHint(content.view) { issues.append("Floating bar shows inline restore hint") }
         try? await Task.sleep(for: .milliseconds(250))
@@ -167,12 +185,13 @@ enum WindowTests {
         }
         print("Matched the status fixture before and after folding")
         // Frame coordinates are global, while the two help actions live in panel coordinates.
-        let help = ExpansionPanel(options: controller.preferences.expansion, items: [],
+        let help = ExpansionPanel(options: controller.preferences.expansion, windows: [],
                                   visible: CGRect(x: 0, y: 0, width: 1400, height: 900),
-                                  anchor: CGPoint(x: 1300, y: 850), accessibility: false)
-        guard let surface = help.contentView else { fail("Missing permission footer") }
+                                  anchor: CGPoint(x: 1300, y: 850), accessibility: true)
+        guard let surface = help.contentView else { fail("Missing empty panel") }
         let actions = surface.subviews.compactMap { $0 as? NSButton }
-        guard actions.count == 2, actions.allSatisfy({ surface.bounds.contains($0.frame) && !$0.isHidden })
+        guard Set(actions.map(\.title)) == [String(localized: "menu.settings"), String(localized: "menu.restore")],
+              actions.allSatisfy({ surface.bounds.contains($0.frame) && !$0.isHidden })
         else { fail("The Settings and Show All actions must fit inside the panel") }
         help.close()
         guard controller.preferences.expansion.layout == .bar, content.layoutDetails?.isHidden == false,
@@ -190,9 +209,8 @@ enum WindowTests {
         var options = controller.preferences.expansion
         options.showFilter = true
         options.closeOnBlur = false
-        let items = [1, 2].map { PanelItem(window: StatusWindow(id: UInt32($0), pid: getpid(),
-                                                                 frame: .zero, onScreen: false)) }
-        let test = ExpansionPanel(options: options, items: items, visible: NSScreen.screens[0].visibleFrame,
+        let items = [1, 2].map { StatusWindow(id: UInt32($0), pid: getpid(), frame: .zero, onScreen: false) }
+        let test = ExpansionPanel(options: options, windows: items, visible: NSScreen.screens[0].visibleFrame,
                                   anchor: window.frame.origin, accessibility: true)
         var choice: CGWindowID?
         test.onChoose = { choice = $0.id }
