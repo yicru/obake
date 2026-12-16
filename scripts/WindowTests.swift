@@ -12,18 +12,31 @@ extension NSHostingView: HostingSurface {}
 // accessibility children. Measure real controls in their hosting windows and
 // deliver local mouse events without requesting any system permissions.
 struct ControlProbe: NSViewRepresentable {
-    static let views = NSMapTable<NSString, NSView>.strongToWeakObjects()
+    final class Marker: NSView {
+        var controlName = ""
+    }
+
     let name: String
 
-    func makeNSView(context: Context) -> NSView { NSView() }
-    func updateNSView(_ view: NSView, context: Context) {
-        Self.views.setObject(view, forKey: name as NSString)
+    func makeNSView(context: Context) -> Marker { Marker() }
+    func updateNSView(_ view: Marker, context: Context) {
+        view.controlName = name
     }
 
     static func rect(_ name: String, in window: NSWindow) -> NSRect? {
-        guard let view = views.object(forKey: name as NSString),
-              view.window === window, !view.isHiddenOrHasHiddenAncestor else { return nil }
-        return view.convert(view.bounds, to: nil)
+        // A grouped Form can retain and reuse offscreen row hosts.
+        func locate(in view: NSView) -> NSRect? {
+            guard !view.isHidden else { return nil }
+            if let marker = view as? Marker, marker.controlName == name {
+                return view.convert(view.bounds, to: nil)
+            }
+            for child in view.subviews {
+                if let rect = locate(in: child) { return rect }
+            }
+            return nil
+        }
+        guard let root = window.contentView else { return nil }
+        return locate(in: root)
     }
 }
 

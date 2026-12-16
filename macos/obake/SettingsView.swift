@@ -209,6 +209,9 @@ struct SettingsView: View {
             .formStyle(.grouped)
             .toggleStyle(.switch)
             .modifier(FitWindow(model: model))
+            // When the permission section disappears, start with a fresh
+            // viewport instead of retaining the longer form's offscreen rows.
+            .id(model.inline)
             SwiftUI.Divider()
             footer {
                 Button("menu.restore") { app?.restore() }
