@@ -10,6 +10,7 @@ bundle_id="$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")"
 plutil -replace CFBundleIdentifier -string "$bundle_id.window-tests" "$app/Contents/Info.plist"
 bin="$(swift build -c release --arch arm64 --show-bin-path)"
 swiftc -parse-as-library -D WINDOW_TEST -target arm64-apple-macosx26.0 \
+    -Xlinker -delay_framework -Xlinker ScreenCaptureKit \
     -F "$app/Contents/Frameworks" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
     -I "$bin/Modules" "$bin"/MenuBarCore.build/*.o macos/obake/*.swift scripts/WindowTests.swift \
     -o "$app/Contents/MacOS/obake"

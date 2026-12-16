@@ -48,7 +48,7 @@
 2. **Try it.** In the welcome window, click **Try It**. obake widens its own divider, pushing the icons on the left out of view.
 3. **Bring them back.** Click **Show All and Finish**. From now on, click the ghost to toggle the group. There’s no timer.
 
-Right-click or Control-click the ghost to open its menu. Choose **How to Arrange…** to repeat the walkthrough.
+Right-click or Control-click the ghost to open its menu. Choose **How to Arrange…** to repeat the walkthrough. In **Settings… → Expansion Layout**, keep the menu bar behavior or open hidden icons in a [floating bar or vertical list](docs/guide.md#choose-an-expansion-layout).
 
 ## Install
 
@@ -90,9 +90,11 @@ To change **Control + Option + Command + M**, right-click the ghost, choose **Se
 
 ## Privacy
 
-obake needs **no Accessibility, Screen Recording or Input Monitoring access**. It [resizes its own divider](macos/obake/Application.swift) and [registers your shortcut with macOS](macos/obake/HotKeys.swift). It never needs to capture the menu bar or read what you type.
+The default **Menu Bar** layout needs no additional permissions. It [resizes its own divider](macos/obake/Application.swift) and [registers your shortcut with macOS](macos/obake/HotKeys.swift). No layout needs Input Monitoring.
 
-The app saves your shortcut and whether you’ve seen the welcome window in local preferences. AppKit remembers the positions of the ghost and divider. Update checks contact GitHub via [Sparkle](https://sparkle-project.org/). Automatic checks are off by default.
+**Floating Bar** and **Vertical List** use Accessibility to open another app’s menu item. Screen Recording is optional. When allowed, obake requests a still image of each matching status window while the panel is open. It uses app icons when images are unavailable. Images are never saved to disk or uploaded.
+
+The app saves your layout, panel options, shortcut and whether you’ve seen the welcome window in local preferences. AppKit remembers the positions of the ghost and divider. Update checks contact GitHub via [Sparkle](https://sparkle-project.org/). Automatic checks are off by default.
 
 ## FAQ & troubleshooting
 
@@ -135,7 +137,7 @@ Settings warns about matching macOS shortcuts and registration errors. If a chan
 
 ## Development
 
-The standalone build and the [Xcode project](macos/obake.xcodeproj) use the same [SwiftUI and AppKit sources](macos/obake) and [Swift core](Sources/MenuBarCore). Run `swift test` with Swift 6 or later on Linux for the core and preference migration tests. macOS adds tests for all 156 shortcut combinations, system shortcuts and registration errors. [CI](.github/workflows/ci.yml) also checks both Mac build paths and the [legacy Rust implementation](crates).
+The standalone build and the [Xcode project](macos/obake.xcodeproj) use the same [AppKit sources](macos/obake) and [Swift core](Sources/MenuBarCore). Run `swift test` with Swift 6 or later on Linux for the core and preference migration tests. macOS adds tests for all 156 shortcut combinations, system shortcuts and registration errors. [CI](.github/workflows/ci.yml) also checks both Mac build paths and the [legacy Rust implementation](crates).
 
 [Design notes](docs/design.md) · [Research](docs/research.md) · [Rust test results](docs/legacy-rust.md) (Japanese)
 

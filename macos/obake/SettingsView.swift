@@ -39,6 +39,11 @@ final class SettingsViewController: NSViewController {
     private var guideRightButton: NSButton?
 
     // Settings views
+    private var layoutCards = [LayoutCard]()
+    private var layoutOptions = [NSButton]()
+    private(set) var layoutDetails: NSStackView?
+    private var displayedLayout: ExpansionLayout?
+    private var permissionRows = [PanelPermission: (NSTextField, NSButton)]()
     private var settingsStatusBadge: StatusBadgeView?
     private var shortcutActiveLabel: NSTextField?
     private var modifiersPopup: NSPopUpButton?
@@ -142,6 +147,11 @@ final class SettingsViewController: NSViewController {
         guideLeftButton = nil
         guideRightButton = nil
 
+        layoutCards = []
+        layoutOptions = []
+        layoutDetails = nil
+        displayedLayout = nil
+        permissionRows = [:]
         settingsStatusBadge = nil
         shortcutActiveLabel = nil
         modifiersPopup = nil
@@ -395,7 +405,9 @@ final class SettingsViewController: NSViewController {
         let formStack = verticalStack(spacing: 14, alignment: .leading)
         formStack.edgeInsets = NSEdgeInsets(top: 16, left: 20, bottom: 16, right: 20)
 
-        // Section 1: Keyboard Shortcut
+        formStack.addFullWidthSubview(buildLayoutSection())
+
+        // Keyboard Shortcut
         let shortcutCard = CardView()
         let shortcutStack = shortcutCard.contentStack
 
@@ -484,7 +496,7 @@ final class SettingsViewController: NSViewController {
 
         formStack.addFullWidthSubview(shortcutCard)
 
-        // Section 2: Login & Updates
+        // Login & Updates
         let generalCard = CardView()
         let generalStack = generalCard.contentStack
 
@@ -573,7 +585,112 @@ final class SettingsViewController: NSViewController {
         return root
     }
 
+    private func buildLayoutSection() -> NSView {
+        let card = CardView()
+        let stack = card.contentStack
+        let title = NSTextField(labelWithString: String(localized: "layout.title"))
+        title.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+        stack.addArrangedSubview(title)
+        let row = horizontalStack(spacing: 8, alignment: .centerY)
+        row.distribution = .fillEqually
+        for layout in ExpansionLayout.allCases {
+            let button = LayoutCard(layout: layout)
+            button.target = self
+            button.action = #selector(selectLayout(_:))
+            row.addArrangedSubview(button)
+            layoutCards.append(button)
+        }
+        stack.addFullWidthSubview(row)
+
+        let options = verticalStack(spacing: 7, alignment: .leading)
+        for (index, key) in (["layout.close", "layout.tooltips", "layout.filter"] as [String.LocalizationValue]).enumerated() {
+            let checkbox = NSButton(checkboxWithTitle: String(localized: key), target: self,
+                                    action: #selector(changeOption(_:)))
+            checkbox.tag = index
+            options.addArrangedSubview(checkbox)
+            layoutOptions.append(checkbox)
+        }
+        options.addFullWidthSubview(horizontalSeparator())
+        for (index, permission) in PanelPermission.allCases.enumerated() {
+            let row = horizontalStack(spacing: 6, alignment: .centerY)
+            let label = wrappingLabel("", font: .systemFont(ofSize: 12), color: .secondaryLabelColor)
+            let button = linkButton(title: String(localized: "login.systemSettings"), target: self,
+                                    action: #selector(openPermission(_:)))
+            button.tag = index
+            button.setContentCompressionResistancePriority(.required, for: .horizontal)
+            row.addArrangedSubview(label)
+            row.addArrangedSubview(spacerView())
+            row.addArrangedSubview(button)
+            permissionRows[permission] = (label, button)
+            options.addFullWidthSubview(row)
+        }
+        layoutDetails = options
+        stack.addFullWidthSubview(options)
+        return card
+    }
+
+    private func refreshLayout() {
+        let options = preferences.expansion
+        for button in layoutCards {
+            button.state = button.choice == options.layout ? .on : .off
+            button.needsDisplay = true
+        }
+        layoutDetails?.isHidden = options.layout == .inline
+        for box in layoutOptions {
+            switch box.tag {
+            case 0: box.state = options.closeOnBlur ? .on : .off
+            case 1:
+                box.state = options.showTooltips ? .on : .off
+                box.isHidden = options.layout != .bar
+            default:
+                box.state = options.showFilter ? .on : .off
+                box.isHidden = options.layout != .list
+            }
+        }
+        if displayedLayout != options.layout {
+            displayedLayout = options.layout
+            refreshPermissions()
+        }
+    }
+
+    func refreshPermissions() {
+        guard preferences.expansion.layout != .inline else { return }
+        for (permission, (label, button)) in permissionRows {
+            let granted = permission.granted
+            let key: String.LocalizationValue
+            switch permission {
+            case .accessibility: key = granted ? "layout.axGranted" : "layout.axMissing"
+            case .recording: key = granted ? "layout.captureGranted" : "layout.captureMissing"
+            }
+            label.stringValue = String(localized: key)
+            button.isHidden = granted
+            button.setAccessibilityLabel(label.stringValue + " " + button.title)
+        }
+    }
+
+    @objc private func selectLayout(_ sender: LayoutCard) {
+        var options = preferences.expansion
+        options.layout = sender.choice
+        app.changeExpansion(options)
+        refreshLayout()
+    }
+
+    @objc private func changeOption(_ sender: NSButton) {
+        var options = preferences.expansion
+        switch sender.tag {
+        case 0: options.closeOnBlur = sender.state == .on
+        case 1: options.showTooltips = sender.state == .on
+        default: options.showFilter = sender.state == .on
+        }
+        app.changeExpansion(options)
+    }
+
+    @objc private func openPermission(_ sender: NSButton) {
+        PanelPermission.allCases[sender.tag].openSettings()
+    }
+
     private func refreshSettings() {
+        refreshLayout()
         settingsStatusBadge?.update(folded: session.divider == .wide)
 
         if let active = preferences.active {
@@ -773,6 +890,84 @@ final class SettingsViewController: NSViewController {
 }
 
 // MARK: - Lightweight Reusable AppKit Components
+
+/// Draw the miniature in points using dynamic system colors. Keep the whole
+/// card a single focusable control with a spoken label, help text and state.
+private final class LayoutCard: NSButton {
+    let choice: ExpansionLayout
+    private let detail: String
+
+    init(layout: ExpansionLayout) {
+        choice = layout
+        let name: String.LocalizationValue
+        let hint: String.LocalizationValue
+        switch layout {
+        case .inline: name = "layout.inline"; hint = "layout.inlineDetail"
+        case .bar: name = "layout.bar"; hint = "layout.barDetail"
+        case .list: name = "layout.list"; hint = "layout.listDetail"
+        }
+        detail = String(localized: hint)
+        super.init(frame: .zero)
+        title = String(localized: name)
+        setButtonType(.toggle)
+        isBordered = false
+        setAccessibilityLabel(title)
+        setAccessibilityHelp(detail)
+        identifier = NSUserInterfaceItemIdentifier("layout." + layout.rawValue)
+        heightAnchor.constraint(equalToConstant: 104).isActive = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override var isFlipped: Bool { true }
+    override func draw(_ dirtyRect: NSRect) {
+        let selected = state == .on
+        let edge = selected ? NSColor.controlAccentColor : NSColor.separatorColor
+        let card = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 10, yRadius: 10)
+        edge.withAlphaComponent(isHighlighted ? 0.15 : selected ? 0.055 : 0.025).setFill()
+        card.fill()
+        edge.setStroke()
+        card.lineWidth = selected ? 2 : 1
+        card.stroke()
+
+        func mark(_ rect: NSRect, _ radius: CGFloat, _ color: NSColor) {
+            color.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+        }
+        let width = bounds.width
+        let ink = NSColor.secondaryLabelColor
+        let tint = NSColor.quaternaryLabelColor
+        mark(NSRect(x: 9, y: 10, width: width - 18, height: 47), 6, .windowBackgroundColor)
+        mark(NSRect(x: 9, y: 10, width: width - 18, height: 11), 3, tint)
+        mark(NSRect(x: width / 2 - 10, y: 10, width: 20, height: 6), 2, ink)
+        for index in 0..<(choice == .inline ? 6 : 2) {
+            mark(NSRect(x: width - 17 - CGFloat(index) * 7, y: 14, width: 4, height: 4),
+                 2, index == 1 ? .labelColor : ink)
+        }
+        if choice == .bar {
+            mark(NSRect(x: width - 72, y: 26, width: 56, height: 15), 5, tint)
+            for index in 0..<5 {
+                mark(NSRect(x: width - 66 + CGFloat(index) * 10, y: 31, width: 5, height: 5), 2.5, ink)
+            }
+        } else if choice == .list {
+            mark(NSRect(x: width - 66, y: 24, width: 50, height: 30), 5, tint)
+            for index in 0..<3 {
+                let y = CGFloat(28 + index * 8)
+                mark(NSRect(x: width - 60, y: y, width: 4, height: 4), 2, ink)
+                mark(NSRect(x: width - 52, y: y + 1, width: 24, height: 2), 1, ink)
+            }
+        }
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        style.lineBreakMode = .byTruncatingTail
+        for (text, y, font, color) in [(title, 63, NSFont.systemFont(ofSize: 12, weight: .semibold), NSColor.labelColor),
+                                       (detail, 81, NSFont.systemFont(ofSize: 11), ink)] {
+            (text as NSString).draw(in: NSRect(x: 4, y: CGFloat(y), width: width - 8, height: 18),
+                                    withAttributes: [.font: font, .foregroundColor: color, .paragraphStyle: style])
+        }
+    }
+}
 
 private final class FlippedView: NSView {
     override var isFlipped: Bool { true }

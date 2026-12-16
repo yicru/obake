@@ -64,6 +64,7 @@ jobs:
           swift test 2>&1 | tee "$RUNNER_TEMP/swift-test.log"
           grep -Fq 'Suite MenuBarCoreTests passed' "$RUNNER_TEMP/swift-test.log"
           grep -Fq 'Suite HotKeyTests passed' "$RUNNER_TEMP/swift-test.log"
+          grep -Fq 'Suite StatusTests passed' "$RUNNER_TEMP/swift-test.log"
           grep -Fq 'Suite LoginTests passed' "$RUNNER_TEMP/swift-test.log"
       - run: ./scripts/build-app-clt.sh
       - name: Exercise the accessory window in the runner session

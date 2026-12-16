@@ -116,6 +116,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     private var settings: NSWindowController?
     private var savedWindowOrigin: NSPoint?
     private var shortcutRefresh: Timer?
+    private(set) var panel: ExpansionPanel?
+    private var fold: StatusWindow.Fold?
+    private var beforeFolding: [(display: CGRect, items: [StatusWindow])] = []
+    private var activation: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if NSApp.activationPolicy() != .accessory { NSApp.setActivationPolicy(.accessory) }
@@ -144,6 +148,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         ) {
             show(page)
             defaults.set(true, forKey: "HasSeenSetup")
+        } else if preferences.expansion.layout != .inline {
+            // Let AppKit place the two autosaved items before measuring them.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.session.page == nil else { return }
+                self.foldForPanel()
+            }
         }
     }
 
@@ -198,13 +208,145 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     @objc private func click(_ sender: NSStatusBarButton) {
         if let event = NSApp.currentEvent,
            event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
+            panel?.close()
             NSMenu.popUpContextMenu(ensureContextMenu(), with: event, for: sender)
             return
         }
         toggle()
     }
 
-    private func toggle() { session.toggle() }
+    func changeExpansion(_ options: ExpansionPreferences) {
+        panel?.close()
+        let changedLayout = options.layout != preferences.expansion.layout
+        preferences.expansion = options
+        if changedLayout {
+            if options.layout == .inline { restore() }
+            else { foldForPanel() }
+        }
+    }
+
+    func toggle() {
+        guard preferences.expansion.layout != .inline,
+              session.page != .arrange, session.page != .trial, session.page != .recovery else {
+            session.toggle()
+            return
+        }
+        if let panel {
+            panel.close()
+            return
+        }
+        guard activation == nil else { return }
+        let mouse = NSEvent.mouseLocation
+        let button = control.button?.window
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) })
+                ?? button?.screen ?? NSScreen.main else { return }
+        let snapshot = StatusWindow.read()
+        let windows = hiddenWindows(on: screen, snapshot: snapshot)
+        foldForPanel(snapshot: snapshot)
+        let bounds = screen.frame
+        let bar = max(NSStatusBar.system.thickness, screen.safeAreaInsets.top)
+        // AppKit may report the button on a different display from its replica.
+        let offset = button.flatMap { window in window.screen.map { $0.frame.maxX - window.frame.maxX } }
+        let x = NSApp.currentEvent?.type == .leftMouseUp ? mouse.x : bounds.maxX - (offset ?? 8)
+        let anchor = CGPoint(x: x, y: bounds.maxY - bar - 6)
+        let view = ExpansionPanel(options: preferences.expansion, items: windows.map(PanelItem.init),
+                                  visible: screen.visibleFrame.insetBy(dx: 6, dy: 6), anchor: anchor,
+                                  accessibility: PanelPermission.accessibility.granted)
+        panel = view
+        view.onClose = { [weak self] in self?.panel = nil }
+        view.onSettings = { [weak self] in self?.openPreferences() }
+        view.onRestore = { [weak self] in self?.restore() }
+        let display = quartzRect(bounds)
+        view.onChoose = { [weak self] in self?.activate($0, on: display) }
+        view.present()
+    }
+
+    private func foldForPanel(snapshot: [StatusWindow]? = nil) {
+        guard session.divider == .normal else { return }
+        let windows = snapshot ?? StatusWindow.read()
+        if NSScreen.screens.count > 1, let width = separator.button?.window?.frame.width {
+            fold = StatusWindow.Fold(originalWidth: width, knownIDs: Set(windows.map(\.id)))
+        }
+        beforeFolding = NSScreen.screens.map { screen in
+            (quartzRect(screen.frame), hiddenWindows(on: screen, snapshot: windows))
+        }
+        session.toggle()
+    }
+
+    private func quartzRect(_ frame: CGRect) -> CGRect {
+        let height = NSScreen.screens.first?.frame.maxY ?? 0
+        return CGRect(x: frame.minX, y: height - frame.maxY, width: frame.width, height: frame.height)
+    }
+
+    func hiddenWindows(on target: NSScreen? = nil, snapshot: [StatusWindow]? = nil) -> [StatusWindow] {
+        guard let window = separator.button?.window else { return [] }
+        // The wide divider can span two displays. Its right edge stays on the
+        // originating menu bar even when most of its area is on the left display.
+        let edge = CGPoint(x: window.frame.maxX - 1, y: window.frame.midY)
+        let screens = NSScreen.screens
+        guard let origin = screens.first(where: { $0.frame.contains(edge) }) ?? window.screen else { return [] }
+        let screen = target ?? origin
+        let display = quartzRect(screen.frame)
+        // The replicated status button's local NSWindow number can exceed
+        // UInt32.max. Measure relative to the right edge, never cast it to a CG ID.
+        var divider = quartzRect(window.frame)
+        if screen != origin {
+            divider.origin.x += screen.frame.maxX - origin.frame.maxX
+            divider.origin.y = display.minY
+            let menuHeight = screen.frame.maxY - screen.visibleFrame.maxY
+            if menuHeight > 0 { divider.size.height = menuHeight }
+        }
+        let prior = beforeFolding.first { $0.display == display }?.items ?? []
+        return StatusWindow.hidden(in: snapshot ?? StatusWindow.read(), divider: divider, display: display,
+                                   beforeFolding: session.divider == .wide ? prior : [],
+                                   multipleDisplays: screens.count > 1,
+                                   fold: session.divider == .wide ? fold : nil)
+    }
+
+    private func activate(_ item: StatusWindow, on display: CGRect) {
+        guard activation == nil else { return }
+        guard PanelPermission.accessibility.granted else {
+            openPreferences()
+            return
+        }
+        if preferences.expansion.closeOnBlur { panel?.close() }
+        activation = Task { [weak self] in
+            guard let self else { return }
+            defer { if !Task.isCancelled { activation = nil } }
+            let result = await item.press()
+            guard !Task.isCancelled else { return }
+            switch result {
+            case .sent, .uncertain: return
+            case .unsupported:
+                // Some custom status buttons expose no AX action. Reacquire the
+                // same window after the divider contracts, never click a neighbour.
+                session.restore()
+                try? await Task.sleep(for: .milliseconds(180))
+                guard !Task.isCancelled else { return }
+                if item.clickIfVisible(on: display) {
+                    try? await Task.sleep(for: .milliseconds(350))
+                    if !Task.isCancelled { foldForPanel() }
+                    return
+                }
+            case .unavailable: break
+            }
+            openPreferences()
+            if let window = settings?.window, window.attachedSheet == nil {
+                let alert = NSAlert()
+                alert.messageText = String(localized: "panel.failed")
+                alert.informativeText = String(localized: "panel.manual")
+                await alert.beginSheetModal(for: window)
+            }
+        }
+    }
+
+    private func dismissPanel() {
+        panel?.close()
+        activation?.cancel()
+        activation = nil
+        beforeFolding = []
+        fold = nil
+    }
 
     /// Request only the width of the widest connected screen (capped at 5,000 pt)
     /// so we never allocate oversized 10,000 px IOSurfaces on laptop displays.
@@ -236,12 +378,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         control.button?.setAccessibilityLabel(folded
             ? Self.foldedAccessibilityLabel
             : Self.normalAccessibilityLabel)
+        if folded, preferences.expansion.layout != .inline, session.page != .trial, session.page != .recovery {
+            control.button?.toolTip = String(localized: "panel.tip")
+            return
+        }
         control.button?.toolTip = folded
             ? Self.foldedToolTip
             : Self.normalToolTip
     }
 
-    @objc func restore() { session.restore() }
+    @objc func restore() {
+        dismissPanel()
+        session.restore()
+    }
     @objc func openPreferences() { show(.settings) }
     @objc func openGuide() { show(.arrange) }
     @objc func openRecovery() { show(.recovery) }
@@ -252,6 +401,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
 
     // All entry points share this one window, including a Finder reopen.
     private func show(_ page: Session.Page) {
+        dismissPanel()
         session.show(page)
         if page == .settings {
             preferences.refreshLogin()
@@ -366,6 +516,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     func applicationDidBecomeActive(_ notification: Notification) {
         if session.page == .settings {
             preferences.refreshLogin()
+            (settings?.window?.contentViewController as? SettingsViewController)?.refreshPermissions()
             if shortcutRefresh != nil {
                 preferences.updateSystemShortcuts(HotKeys.systemShortcuts())
             }

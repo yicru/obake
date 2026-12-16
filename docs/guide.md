@@ -13,7 +13,21 @@ Hold ⌘ while dragging each movable menu bar icon into position. From left to r
 
 During the trial, press Escape to show all icons and close the guide. Switching to another app restores the divider and leaves the guide open.
 
-Outside the guided trial, icons stay hidden until you bring them back or the divider resets. Opening Settings, opening a help screen, or changing the display configuration resets the divider. obake always starts with the divider at its usual width.
+In the default layout, icons stay hidden until you bring them back or the divider resets. Opening Settings, opening a help screen, or changing the display configuration resets the divider. The default layout starts with the divider at its usual width.
+
+## Choose an expansion layout
+
+Right-click the ghost and open **Settings… → Expansion Layout**. Changes take effect immediately.
+
+| Layout | Click the ghost or press the registered shortcut |
+| --- | --- |
+| Menu Bar (default) | Hide or restore icons in place. No extra permissions are needed. |
+| Floating Bar | Toggle a row of icons below the menu bar. Hover to read an app name. |
+| Vertical List | Toggle a list of icons and names. Press ↑ or ↓ to select, then Return to open. Enable the optional filter in Settings and type part of an app name to narrow the list. |
+
+The panel layouts fold the divider when selected and on subsequent normal launches. Both close on selection or focus loss by default. Turn this off to leave the panel open. Press Esc to dismiss it. Right-click the ghost and choose **Show All** to return to the usual divider width. The next panel toggle folds the divider again.
+
+For either panel, use **Open System Settings…** beside **Accessibility** to let obake open other apps’ items. Screen Recording is optional and lets obake try to show the actual menu icons. If macOS asks you to quit and reopen obake, do so. Until then, or if capture fails, expect app icons. Some apps have several items, or use a system process to host them. With multiple displays, obake uses the visible icons on each screen before folding to identify its hidden items. Reopen the panel to pick up new items. If an item cannot be associated with a screen, use **Show All** to refresh the layout. If an app doesn’t respond, choose **Show All** and click the original icon.
 
 ## Change the keyboard shortcut
 
@@ -38,7 +52,7 @@ Right-click the ghost and select **Check for Updates…**. Automatic checks are 
 ## Recover missing icons
 
 - **If the ghost is visible**, right-click it and select **Show All**. You can repeat this safely.
-- **If the ghost is missing**, reopen the same copy of obake.app in Finder. This brings back the usual divider width and opens Settings. If you just hid your icons, press your shortcut again to bring them back.
+- **If the ghost is missing**, reopen the same copy of obake.app in Finder. This brings back the usual divider width and opens Settings. In the default layout you can also press the shortcut again to bring them back.
 - **If icons still don’t fit**, switch to Finder to shorten the app menus. Try a larger display or choose **More Space** in System Settings under Displays. Once you can see the divider and ghost, ⌘-drag them farther right.
 
 obake can only resize its own divider. You control where other apps’ icons go. For instructions inside the app, choose **Can’t See the Icon?** from the ghost’s menu.
