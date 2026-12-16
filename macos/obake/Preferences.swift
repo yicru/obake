@@ -1,6 +1,5 @@
 import Foundation
 import MenuBarCore
-import Observation
 import ServiceManagement
 import Sparkle
 
@@ -18,27 +17,51 @@ protocol LoginService {
 extension SMAppService: LoginService {}
 
 @MainActor
-@Observable
 final class Preferences {
     private static let key = "ToggleShortcut"
     private static let automaticChecksKey = "SUEnableAutomaticChecks"
 
-    @ObservationIgnored private let keys = HotKeys()
-    var modifiers: Shortcut.Modifiers
-    var letter: Character
-    private(set) var active: Shortcut?
-    private var registrationFailure: (shortcut: Shortcut, message: String)?
-    private(set) var systemShortcuts: Set<Shortcut>?
-    private(set) var lastShortcutPress: Date?
-    private var rejected = Set<Shortcut>()
-    @ObservationIgnored private let loginService: (any LoginService)?
-    private(set) var login: SMAppService.Status?
-    private(set) var loginError: String?
+    private static let timeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .none
+        formatter.timeStyle = .medium
+        return formatter
+    }()
 
-    // Defer Sparkle initialization until Settings opens, Check for Updates is clicked,
-    // or automatic checks are enabled in UserDefaults.
-    @ObservationIgnored private var _updates: SPUStandardUpdaterController?
-    @ObservationIgnored let bundled: Bool
+    private let keys = HotKeys()
+    var onChange: (() -> Void)?
+
+    var modifiers: Shortcut.Modifiers {
+        didSet { if modifiers != oldValue { notifyChange() } }
+    }
+    var letter: Character {
+        didSet { if letter != oldValue { notifyChange() } }
+    }
+    private(set) var active: Shortcut? {
+        didSet { if active != oldValue { notifyChange() } }
+    }
+    private var registrationFailure: (shortcut: Shortcut, message: String)? {
+        didSet { notifyChange() }
+    }
+    private(set) var systemShortcuts: Set<Shortcut>? {
+        didSet { if systemShortcuts != oldValue { notifyChange() } }
+    }
+    private(set) var lastShortcutPress: Date? {
+        didSet { if lastShortcutPress != oldValue { notifyChange() } }
+    }
+    private var rejected = Set<Shortcut>()
+    private let loginService: (any LoginService)?
+    private(set) var login: SMAppService.Status? {
+        didSet { if login != oldValue { notifyChange() } }
+    }
+    private(set) var loginError: String? {
+        didSet { if loginError != oldValue { notifyChange() } }
+    }
+
+    // Defer Sparkle controller creation until the user clicks Check for Updates
+    // or enables automatic checks, keeping launch and idle overhead at zero.
+    private var _updates: SPUStandardUpdaterController?
+    let bundled: Bool
 
     var updatesIfLoaded: SPUStandardUpdaterController? { _updates }
 
@@ -54,7 +77,24 @@ final class Preferences {
     }
 
     var automaticUpdateChecksEnabled: Bool {
-        bundled && UserDefaults.standard.bool(forKey: Self.automaticChecksKey)
+        get {
+            guard bundled else { return false }
+            if let updater = _updates?.updater {
+                return updater.automaticallyChecksForUpdates
+            }
+            return UserDefaults.standard.bool(forKey: Self.automaticChecksKey)
+        }
+        set {
+            guard bundled else { return }
+            if newValue {
+                updates?.updater.automaticallyChecksForUpdates = true
+            } else if let updater = _updates?.updater {
+                updater.automaticallyChecksForUpdates = false
+            } else {
+                UserDefaults.standard.set(false, forKey: Self.automaticChecksKey)
+            }
+            notifyChange()
+        }
     }
 
     var selection: Shortcut? { Shortcut(modifiers, letter) }
@@ -74,6 +114,11 @@ final class Preferences {
         selection?.alternative(active: active, excluding: rejected, and: systemShortcuts)
     }
 
+    var formattedLastShortcutPress: String? {
+        guard let lastShortcutPress else { return nil }
+        return Self.timeFormatter.string(from: lastShortcutPress)
+    }
+
     init(loginService: (any LoginService)? = nil) {
         let isApp = Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil
         bundled = isApp
@@ -83,6 +128,10 @@ final class Preferences {
         let shortcut = Shortcut(saved: saved) ?? Shortcut()
         modifiers = shortcut.modifiers
         letter = shortcut.letter
+    }
+
+    private func notifyChange() {
+        onChange?()
     }
 
     func start(toggle: @escaping () -> Void) {
@@ -105,8 +154,15 @@ final class Preferences {
     }
 
     func select(_ shortcut: Shortcut) {
-        if modifiers != shortcut.modifiers { modifiers = shortcut.modifiers }
-        if letter != shortcut.letter { letter = shortcut.letter }
+        let changed = modifiers != shortcut.modifiers || letter != shortcut.letter
+        guard changed else { return }
+        // Avoid firing onChange twice when both pickers change together.
+        let handler = onChange
+        onChange = nil
+        modifiers = shortcut.modifiers
+        letter = shortcut.letter
+        onChange = handler
+        notifyChange()
     }
 
     func resetSelection() { select(Shortcut()) }

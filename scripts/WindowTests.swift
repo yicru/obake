@@ -1,7 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
 import MenuBarCore
-import SwiftUI
 
 // Run the regular AppKit event loop, with Launch Services supplying the same
 // foreground launch and reopen requests that a Finder double-click would send.
@@ -13,19 +12,29 @@ enum WindowTests {
         Task { @MainActor in
             guard let controller = NSApp.delegate as? AppController else { fail("Missing delegate") }
             let window = await frontWindow("window.welcome", controller)
-            guard let host = window.contentViewController as? NSHostingController<SettingsView> else {
-                fail("Missing SwiftUI content")
+            guard NSApp.mainMenu != nil else { fail("Missing mainMenu at launch") }
+            guard MenuMark.normal.representations.allSatisfy({ $0 is NSBitmapImageRep }),
+                  MenuMark.folded.representations.allSatisfy({ $0 is NSBitmapImageRep })
+            else { fail("MenuMark icons must be pre-rasterized NSBitmapImageReps") }
+            guard let content = window.contentViewController as? SettingsViewController else {
+                fail("Missing AppKit content")
             }
             controller.beginTrial()
             checkTitle(window, "window.welcome")
-            guard host.rootView.trialTitle == "trial.question" else { fail("Missing trial question") }
+            guard content.trialTitle == String(localized: "trial.question") else {
+                fail("Missing trial question")
+            }
             controller.applicationDidResignActive(Notification(name: NSApplication.didResignActiveNotification))
-            guard controller.session.divider == .normal, host.rootView.trialTitle == "trial.restored"
+            guard controller.session.divider == .normal,
+                  content.trialTitle == String(localized: "trial.restored")
             else { fail("Trial question did not follow the divider") }
             controller.openRecovery()
             checkTitle(window, "window.recovery")
             controller.openPreferences()
             checkTitle(window, "window.settings")
+            guard controller.preferences.updatesIfLoaded == nil else {
+                fail("Sparkle updater was loaded when automatic checks are off")
+            }
             checkApply(controller.preferences)
             checkSelectionWarnings()
             await checkLiveShortcutRefresh(controller, window)
@@ -47,6 +56,9 @@ enum WindowTests {
             do { try reopen.run() } catch { fail("Reopen failed \(error)") }
             let reopened = await frontWindow("window.settings", controller)
             guard window === reopened else { fail("Reopen created a second window") }
+            guard reopened.contentViewController is SettingsViewController else {
+                fail("Reopen did not reattach AppKit content")
+            }
             print("Window tests passed")
             fflush(stdout)
             NSApp.terminate(nil)
