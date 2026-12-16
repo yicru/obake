@@ -24,7 +24,9 @@ package.targets += [
         dependencies: ["MenuBarCore", .product(name: "Sparkle", package: "Sparkle")],
         path: "macos/obake",
         exclude: ["Info.plist", "Assets.xcassets", "Resources"],
-        swiftSettings: [.swiftLanguageMode(.v5)]
+        swiftSettings: [.swiftLanguageMode(.v5)],
+        // Only panel snapshots need ScreenCaptureKit. Match the Xcode app target.
+        linkerSettings: [.unsafeFlags(["-Xlinker", "-delay_framework", "-Xlinker", "ScreenCaptureKit"])]
     ),
     .testTarget(name: "KeyBindingTests", dependencies: ["obake", "MenuBarCore"], path: "macos/Tests")
 ]

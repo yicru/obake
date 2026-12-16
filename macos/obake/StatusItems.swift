@@ -78,17 +78,20 @@ struct StatusWindow: Equatable, Sendable {
 
     // AX IPC can block when a target enters its menu tracking loop. Run it away
     // from AppKit and never double-click on a timeout (the press may have landed).
-    func press() -> Activation {
-        guard AXIsProcessTrusted(), let current else { return .unavailable }
+    nonisolated func press() async -> Activation {
+        guard !Task.isCancelled, AXIsProcessTrusted(), let current else { return .unavailable }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.4)
         guard let extras = Self.attribute(app, kAXExtrasMenuBarAttribute),
               CFGetTypeID(extras) == AXUIElementGetTypeID() else { return .unsupported }
         let bar = extras as! AXUIElement
+        AXUIElementSetMessagingTimeout(bar, 0.4)
         guard let children = Self.attribute(bar, kAXChildrenAttribute) as? [AXUIElement] else {
             return .unsupported
         }
         let matches = children.filter { element in
+            guard !Task.isCancelled else { return false }
+            AXUIElementSetMessagingTimeout(element, 0.4)
             var point = CGPoint.zero
             var size = CGSize.zero
             guard let position = Self.attribute(element, kAXPositionAttribute),
@@ -102,10 +105,10 @@ struct StatusWindow: Equatable, Sendable {
                 && current.frame.contains(CGPoint(x: rect.midX, y: rect.midY))
         }
         guard matches.count == 1, let item = matches.first else { return .unsupported }
-        guard self.current?.frame == current.frame else { return .unavailable }
+        guard !Task.isCancelled, self.current?.frame == current.frame else { return .unavailable }
         AXUIElementSetMessagingTimeout(item, 0.6)
         var result = AXUIElementPerformAction(item, kAXPressAction as CFString)
-        if result == .actionUnsupported {
+        if result == .actionUnsupported, !Task.isCancelled {
             result = AXUIElementPerformAction(item, kAXShowMenuAction as CFString)
         }
         switch result {

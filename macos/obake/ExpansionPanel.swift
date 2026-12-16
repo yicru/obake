@@ -48,7 +48,6 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
     private var buttons = [PanelButton]()
     private(set) var search: NSSearchField?
     private var snapshots: Task<Void, Never>?
-    private let settingsButton = NSButton()
     private var closing = false
     var onClose: (() -> Void)?
     var onChoose: ((StatusWindow) -> Void)?
@@ -108,9 +107,7 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
             label.alignment = .center
             label.frame = NSRect(x: 8, y: 36, width: width, height: 33)
             surface.addSubview(label)
-            settingsButton.title = String(localized: "menu.settings")
-            settingsButton.target = self
-            settingsButton.action = #selector(settings)
+            let settingsButton = NSButton(title: String(localized: "menu.settings"), target: self, action: #selector(settings))
             settingsButton.frame = NSRect(x: frame.midX - 119, y: 6, width: 116, height: 28)
             surface.addSubview(settingsButton)
             let restore = NSButton(title: String(localized: "menu.restore"), target: self, action: #selector(showAll))
@@ -161,7 +158,9 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
                 guard let self, !closing, let index = items.firstIndex(where: { $0.window.id == id }) else {
                     return
                 }
-                buttons[index].image = NSImage(cgImage: image, size: NSSize(width: 18, height: 18))
+                let scale = 18 / CGFloat(max(image.width, image.height))
+                let size = NSSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
+                buttons[index].image = NSImage(cgImage: image, size: size)
             }
         }
     }

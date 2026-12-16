@@ -272,9 +272,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     private func hiddenWindows() -> [StatusWindow] {
         guard let window = separator.button?.window, let screen = window.screen ?? NSScreen.main else { return [] }
         let windows = StatusWindow.read()
-        let divider = windows.first { $0.id == CGWindowID(window.windowNumber) }?.frame ?? quartzRect(window.frame)
-        return StatusWindow.hidden(in: windows, divider: divider, display: quartzRect(screen.frame),
-                                   beforeFolding: beforeFolding)
+        // Replicated status buttons can have a negative local NSWindow number.
+        // Their AppKit frame is still usable even without a public Quartz ID.
+        let divider = quartzRect(window.frame)
+        let hidden = StatusWindow.hidden(in: windows, divider: divider, display: quartzRect(screen.frame),
+                                         beforeFolding: beforeFolding)
+        #if WINDOW_TEST
+        print("Divider frame \(divider), local number \(window.windowNumber), candidates \(hidden.count)")
+        #endif
+        return hidden
     }
 
     private func activate(_ item: StatusWindow) {
@@ -287,7 +293,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         activation = Task { [weak self] in
             guard let self else { return }
             defer { if !Task.isCancelled { activation = nil } }
-            let result = await Task.detached { item.press() }.value
+            let result = await item.press()
             guard !Task.isCancelled else { return }
             switch result {
             case .sent, .uncertain: return

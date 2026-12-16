@@ -83,17 +83,19 @@ enum WindowTests {
         guard controller.panel == nil, controller.session.divider == .wide else { fail("Inline regression") }
         controller.toggle()
         // A real NSStatusItem provides a macOS 26 fixture without screen or AX access.
+        let existing = Set(StatusWindow.read().map(\.id))
         let fixture = NSStatusBar.system.statusItem(withLength: 24)
         fixture.button?.title = "T"
         try? await Task.sleep(for: .milliseconds(250))
         guard let window = fixture.button?.window else { fail("Missing status fixture") }
-        let number = CGWindowID(window.windowNumber)
-        let original = StatusWindow.read().first { $0.id == number }
-        print("Status fixture before fold: \(String(describing: original))")
+        let added = StatusWindow.read().filter { !existing.contains($0.id) }
+        print("Status fixture before fold: \(window.frame), local \(window.windowNumber), added \(added), pid \(getpid())")
+        fflush(stdout)
         bar.performClick(nil)
         try? await Task.sleep(for: .milliseconds(250))
-        let folded = StatusWindow.read().first { $0.id == number }
-        print("Status fixture after fold: \(String(describing: folded))")
+        let folded = StatusWindow.read().filter { !existing.contains($0.id) }
+        print("Status fixture after fold: \(window.frame), added \(folded)")
+        fflush(stdout)
         guard controller.preferences.expansion.layout == .bar, content.layoutDetails?.isHidden == false,
               controller.session.divider == .wide else { fail("Floating bar did not fold") }
         controller.toggle()
