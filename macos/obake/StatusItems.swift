@@ -54,18 +54,36 @@ struct StatusWindow: Equatable, Sendable {
         }
     }
 
+    /// A status item added after folding has no recorded display. Undo only
+    /// the measured increase in divider width, in points, to recover its slot.
+    struct Fold: Sendable {
+        let originalWidth: CGFloat
+        let knownIDs: Set<CGWindowID>
+
+        func containsNewItem(_ item: StatusWindow, divider: CGRect, display: CGRect) -> Bool {
+            let shift = divider.width - originalWidth
+            guard originalWidth > 0, shift > 0, !knownIDs.contains(item.id),
+                  item.frame.maxX <= divider.minX + 1 else { return false }
+            let slot = item.frame.offsetBy(dx: shift, dy: 0)
+            return slot.minX >= display.minX && slot.maxX <= display.maxX
+        }
+    }
+
     static func hidden(in windows: [Self], divider: CGRect, display: CGRect,
-                       beforeFolding: [Self], multipleDisplays: Bool = false, ownPID: pid_t = getpid()) -> [Self] {
+                       beforeFolding: [Self], multipleDisplays: Bool = false,
+                       fold: Fold? = nil, ownPID: pid_t = getpid()) -> [Self] {
         windows.filter { item in
             guard item.pid != ownPID, abs(item.frame.midY - divider.midY) <= 3,
                   abs(item.frame.height - divider.height) <= 6,
                   item.frame.maxX <= divider.maxX, item.frame.width < display.width else { return false }
             if !item.onScreen {
                 // A replica parked at negative x can lie inside the display to
-                // the left. Only a snapshot taken before folding establishes
-                // display membership when more than one menu bar is present.
+                // the left. Never reassign a known replica to a different screen.
                 if beforeFolding.contains(where: { $0.id == item.id && $0.pid == item.pid }) { return true }
-                return !multipleDisplays && item.frame.maxX <= divider.minX + 1
+                if multipleDisplays {
+                    return fold?.containsNewItem(item, divider: divider, display: display) == true
+                }
+                return item.frame.maxX <= divider.minX + 1
             }
             return item.frame.maxX <= divider.minX + 1
                 && display.contains(CGPoint(x: item.frame.midX, y: item.frame.midY))

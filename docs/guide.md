@@ -27,7 +27,7 @@ Right-click the ghost and open **Settings… → Expansion Layout**. Changes tak
 
 The panel layouts fold the divider when selected and on subsequent normal launches. Both close on selection or focus loss by default. Turn this off to leave the panel open. Press Esc to dismiss it. Right-click the ghost and choose **Show All** to return to the usual divider width. The next panel toggle folds the divider again.
 
-For either panel, use **Open System Settings…** beside **Accessibility** to let obake open other apps’ items. Screen Recording is optional and lets obake try to show the actual menu icons. If macOS asks you to quit and reopen obake, do so. Until then, or if capture fails, expect app icons. Some apps have several items, or use a system process to host them. With multiple displays, obake uses the visible icons on each screen before folding to identify its hidden items. If you add an icon while folded, choose **Show All** and reopen the panel to refresh this list. If an app doesn’t respond, choose **Show All** and click the original icon.
+For either panel, use **Open System Settings…** beside **Accessibility** to let obake open other apps’ items. Screen Recording is optional and lets obake try to show the actual menu icons. If macOS asks you to quit and reopen obake, do so. Until then, or if capture fails, expect app icons. Some apps have several items, or use a system process to host them. With multiple displays, obake uses the visible icons on each screen before folding to identify its hidden items. Reopen the panel to pick up new items. If an item cannot be associated with a screen, use **Show All** to refresh the layout. If an app doesn’t respond, choose **Show All** and click the original icon.
 
 ## Change the keyboard shortcut
 

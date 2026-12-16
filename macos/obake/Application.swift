@@ -117,6 +117,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     private var savedWindowOrigin: NSPoint?
     private var shortcutRefresh: Timer?
     private(set) var panel: ExpansionPanel?
+    private var fold: StatusWindow.Fold?
     private var beforeFolding: [(display: CGRect, items: [StatusWindow])] = []
     private var activation: Task<Void, Never>?
 
@@ -263,6 +264,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     private func foldForPanel(snapshot: [StatusWindow]? = nil) {
         guard session.divider == .normal else { return }
         let windows = snapshot ?? StatusWindow.read()
+        if NSScreen.screens.count > 1, let width = separator.button?.window?.frame.width {
+            fold = StatusWindow.Fold(originalWidth: width, knownIDs: Set(windows.map(\.id)))
+        }
         beforeFolding = NSScreen.screens.map { screen in
             (quartzRect(screen.frame), hiddenWindows(on: screen, snapshot: windows))
         }
@@ -295,7 +299,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         let prior = beforeFolding.first { $0.display == display }?.items ?? []
         return StatusWindow.hidden(in: snapshot ?? StatusWindow.read(), divider: divider, display: display,
                                    beforeFolding: session.divider == .wide ? prior : [],
-                                   multipleDisplays: screens.count > 1)
+                                   multipleDisplays: screens.count > 1,
+                                   fold: session.divider == .wide ? fold : nil)
     }
 
     private func activate(_ item: StatusWindow, on display: CGRect) {
@@ -340,6 +345,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         activation?.cancel()
         activation = nil
         beforeFolding = []
+        fold = nil
     }
 
     /// Request only the width of the widest connected screen (capped at 5,000 pt)

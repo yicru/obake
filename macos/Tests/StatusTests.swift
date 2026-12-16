@@ -31,6 +31,23 @@ struct StatusTests {
         #expect(hidden == [folded[0]])
     }
 
+    @Test func newOrRestartedItemsRecoverOnlyTheirOriginalDisplaySlot() {
+        let fold = StatusWindow.Fold(originalWidth: 20, knownIDs: [1, 2])
+        let prior = [item(1, 1200, visible: true)]
+        // Both displays are 1,440 points wide. The divider grew by 1,420.
+        let restarted = item(3, -220, pid: 30)
+        let added = item(4, -250, pid: 31)
+        let neighbour = item(5, -1660, pid: 30)
+        let windows = [restarted, added, neighbour, item(2, -280), item(1, -310, pid: 99)]
+        let right = StatusWindow.hidden(in: windows, divider: divider, display: screen,
+                                        beforeFolding: prior, multipleDisplays: true, fold: fold)
+        #expect(right == [added, restarted])
+        let left = StatusWindow.hidden(in: windows, divider: divider.offsetBy(dx: -1440, dy: 0),
+                                       display: screen.offsetBy(dx: -1440, dy: 0), beforeFolding: [],
+                                       multipleDisplays: true, fold: fold)
+        #expect(left == [neighbour])
+    }
+
     @Test func orderedOutWindowsMustMatchBothOwnerAndID() {
         let originals = [item(1, 1200, visible: true), item(2, 1170, visible: true)]
         let windows = [item(1, 1200), item(2, 1170, pid: 21), item(3, 1140)]
