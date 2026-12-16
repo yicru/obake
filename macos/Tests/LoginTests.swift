@@ -67,4 +67,11 @@ struct LoginTests {
         #expect(preferences.loginError == nil)
         #expect(preferences.login == .enabled)
     }
+
+    @Test func updaterIsNotLoadedAtInitialization() {
+        let service = Service()
+        let preferences = Preferences(loginService: service)
+        #expect(preferences.updatesIfLoaded == nil)
+        #expect(preferences.systemShortcuts == nil)
+    }
 }

@@ -189,4 +189,31 @@ struct MenuBarCoreTests {
         session.show(.settings)
         #expect(session.divider == .normal)
     }
+
+    @Test func compactLayoutAndTwoSetSuggestionParity() throws {
+        #expect(MemoryLayout<Shortcut>.size == 2)
+        #expect(MemoryLayout<Shortcut?>.size == 2)
+        #expect(MemoryLayout<Divider>.size == 1)
+        #expect(Shortcut.letterLabels == Shortcut.letters.map(String.init))
+
+        for (index, letter) in Shortcut.letters.enumerated() {
+            let fromChar = try #require(Shortcut(.controlOptionCommand, letter))
+            let fromIndex = try #require(Shortcut(.controlOptionCommand, letterIndex: index))
+            #expect(fromChar == fromIndex)
+            #expect(fromChar.letterIndex == index)
+            #expect(fromChar.letter == letter)
+        }
+        #expect(Shortcut(.controlOptionCommand, letterIndex: -1) == nil)
+        #expect(Shortcut(.controlOptionCommand, letterIndex: 26) == nil)
+
+        let selected = Shortcut()
+        let active = try #require(Shortcut(.controlOptionCommand, "O"))
+        let primary: Set<Shortcut> = [try #require(Shortcut(.controlOptionCommand, "B"))]
+        let secondary: Set<Shortcut> = [try #require(Shortcut(.controlOptionCommand, "K"))]
+        let twoSet = selected.alternative(active: active, excluding: primary, and: secondary)
+        let unionSet = selected.alternative(active: active, excluding: primary.union(secondary))
+        #expect(twoSet == unionSet)
+        #expect(twoSet == Shortcut(.controlOptionCommand, "A"))
+        #expect(selected.alternative(active: active, excluding: primary, and: nil) == Shortcut(.controlOptionCommand, "K"))
+    }
 }

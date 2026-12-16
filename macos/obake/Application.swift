@@ -1,20 +1,33 @@
 import AppKit
-import Combine
 import MenuBarCore
+import Observation
 import Sparkle
 import SwiftUI
 
 /// AppKit resolves the same name from compiled assets or loose PNG/@2x pairs.
+/// Cache both template images once so toggles and SwiftUI updates do zero I/O.
 @MainActor
 enum MenuMark {
+    static let normal: NSImage = load("menubar-normal")
+    static let folded: NSImage = load("menubar-folded")
+
     static func image(folded: Bool) -> NSImage {
-        let name = folded ? "menubar-folded" : "menubar-normal"
+        folded ? Self.folded : Self.normal
+    }
+
+    private static func load(_ name: String) -> NSImage {
         let image = Bundle.main.image(forResource: NSImage.Name(name))
             ?? NSImage(named: NSImage.Name(name))
             ?? NSImage(size: NSSize(width: 18, height: 18))
         image.isTemplate = true
         return image
     }
+}
+
+@MainActor
+@Observable
+final class SessionStore {
+    var session = Session()
 }
 
 #if !WINDOW_TEST
@@ -49,15 +62,26 @@ private final class AppWindow: NSWindow {
 }
 
 @MainActor
-final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    private(set) var session = Session() {
-        didSet {
-            updateItems()
-            // Supply the committed divider value to both the mark and the guide
-            // even when AppKit has just deactivated the hosting window.
-            if session.page != nil,
+final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
+    private static let normalAccessibilityLabel = String(localized: "status.button.normal")
+    private static let foldedAccessibilityLabel = String(localized: "status.button.folded")
+    private static let normalToolTip = String(localized: "status.tip.normal")
+    private static let foldedToolTip = String(localized: "status.tip.folded")
+
+    let sessionStore = SessionStore()
+    private(set) var session: Session {
+        get { sessionStore.session }
+        set {
+            let oldValue = sessionStore.session
+            guard newValue != oldValue else { return }
+            sessionStore.session = newValue
+            if newValue.divider != oldValue.divider {
+                updateItems()
+            }
+            // Supply the committed divider value to the guide even when AppKit
+            // has just deactivated the hosting window during a trial.
+            if newValue.page == .trial, newValue.divider != oldValue.divider,
                let host = settings?.window?.contentViewController as? NSHostingController<SettingsView> {
-                host.rootView = content
                 host.view.layoutSubtreeIfNeeded()
             }
         }
@@ -65,14 +89,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let preferences = Preferences()
 
     private var content: SettingsView {
-        SettingsView(app: self, session: session, preferences: preferences)
+        SettingsView(app: self, sessionStore: sessionStore, preferences: preferences)
     }
 
     private let control = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let separator = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    private let menu = NSMenu()
+    private var contextMenu: NSMenu?
+    private var didInstallMainMenu = false
+    private var appliedFolded: Bool?
     private var settings: NSWindowController?
-    private var shortcutRefresh: AnyCancellable?
+    private var savedWindowOrigin: NSPoint?
+    private var shortcutRefresh: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if NSApp.activationPolicy() != .accessory { NSApp.setActivationPolicy(.accessory) }
@@ -84,8 +111,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         control.button?.action = #selector(click(_:))
         control.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         updateItems()
-        buildMenu()
         preferences.start { [weak self] in self?.toggle() }
+        if preferences.automaticUpdateChecksEnabled {
+            DispatchQueue.main.async { [weak self] in
+                self?.preferences.startUpdaterIfAutomaticChecksEnabled()
+            }
+        }
         let defaults = UserDefaults.standard
         if let page = session.initialPage(
             hasSeenSetup: defaults.bool(forKey: "HasSeenSetup"),
@@ -97,17 +128,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    private func buildMenu() {
-        // Accessory apps have no visible application menu. Supply only the local
-        // key equivalents for the frontmost window, without monitoring events.
-        let main = NSMenu()
-        let commands = NSMenu(title: "obake")
-        main.addItem(withTitle: "obake", action: nil, keyEquivalent: "").submenu = commands
+    private func ensureContextMenu() -> NSMenu {
+        if let contextMenu { return contextMenu }
+        let menu = NSMenu()
         func add(_ title: String, _ action: Selector, _ key: String = "") {
             menu.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
-            if !key.isEmpty {
-                commands.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
-            }
         }
         add(String(localized: "menu.restore"), #selector(restore))
         menu.addItem(.separator())
@@ -115,22 +140,48 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         add(String(localized: "menu.arrange"), #selector(openGuide))
         add(String(localized: "menu.recovery"), #selector(openRecovery))
         menu.addItem(.separator())
-        if let updates = preferences.updates {
-            // Sparkle validates the item and disables it during an update.
-            menu.addItem(withTitle: String(localized: "menu.updates"),
-                         action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)),
-                         keyEquivalent: "").target = updates
+        if preferences.bundled {
+            // Defer Sparkle startup until requested; validateMenuItem disables it during an update.
+            add(String(localized: "menu.updates"), #selector(checkForUpdates(_:)))
         }
         add(String(localized: "menu.quit"), #selector(quit), "q")
+        contextMenu = menu
+        return menu
+    }
+
+    private func ensureMainMenu() {
+        guard !didInstallMainMenu else { return }
+        didInstallMainMenu = true
+        // Accessory apps have no visible application menu. Supply only the local
+        // key equivalents for the frontmost window, without monitoring events.
+        let main = NSMenu()
+        let commands = NSMenu(title: "obake")
+        main.addItem(withTitle: "obake", action: nil, keyEquivalent: "").submenu = commands
+        commands.addItem(withTitle: String(localized: "menu.settings"),
+                         action: #selector(openPreferences), keyEquivalent: ",").target = self
+        commands.addItem(withTitle: String(localized: "menu.quit"),
+                         action: #selector(quit), keyEquivalent: "q").target = self
         commands.addItem(withTitle: String(localized: "menu.close"),
                          action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         NSApp.mainMenu = main
     }
 
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(checkForUpdates(_:)) {
+            guard let updates = preferences.updatesIfLoaded else { return preferences.bundled }
+            return updates.updater.canCheckForUpdates
+        }
+        return true
+    }
+
+    @objc private func checkForUpdates(_ sender: Any?) {
+        preferences.updates?.checkForUpdates(sender)
+    }
+
     @objc private func click(_ sender: NSStatusBarButton) {
         if let event = NSApp.currentEvent,
            event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
-            NSMenu.popUpContextMenu(menu, with: event, for: sender)
+            NSMenu.popUpContextMenu(ensureContextMenu(), with: event, for: sender)
             return
         }
         toggle()
@@ -140,14 +191,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func updateItems() {
         let folded = session.divider == .wide
+        guard appliedFolded != folded else { return }
+        appliedFolded = folded
         separator.length = folded ? 5_000 : NSStatusItem.variableLength
         control.button?.image = MenuMark.image(folded: folded)
         control.button?.setAccessibilityLabel(folded
-            ? String(localized: "status.button.folded")
-            : String(localized: "status.button.normal"))
+            ? Self.foldedAccessibilityLabel
+            : Self.normalAccessibilityLabel)
         control.button?.toolTip = folded
-            ? String(localized: "status.tip.folded")
-            : String(localized: "status.tip.normal")
+            ? Self.foldedToolTip
+            : Self.normalToolTip
     }
 
     @objc func restore() { session.restore() }
@@ -163,7 +216,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // All entry points share this one window, including a Finder reopen.
     private func show(_ page: Session.Page) {
         session.show(page)
-        preferences.refreshLogin()
+        if page == .settings {
+            preferences.refreshLogin()
+        }
+        ensureMainMenu()
         if settings == nil {
             let window = AppWindow(contentViewController: NSHostingController(rootView: content))
             window.isReleasedWhenClosed = false
@@ -171,6 +227,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.delegate = self
             window.center()
             settings = NSWindowController(window: window)
+        } else if let window = settings?.window, window.contentViewController == nil {
+            window.contentViewController = NSHostingController(rootView: content)
+            if let origin = savedWindowOrigin {
+                window.setFrameOrigin(origin)
+            } else {
+                window.center()
+            }
         }
         guard let window = settings?.window else { return }
         switch page {
@@ -194,29 +257,50 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    // System shortcuts can change without an activation event. The controller
-    // keeps the hosting view after closing, so use actual window visibility.
+    private func stopShortcutRefresh() {
+        shortcutRefresh?.invalidate()
+        shortcutRefresh = nil
+    }
+
+    // System shortcuts can change without an activation event. Only poll while
+    // the Settings window is actually visible and unoccluded.
     private func updateShortcutRefresh() {
         guard session.page == .settings, let window = settings?.window,
+              window.isVisible, !window.isMiniaturized,
               window.occlusionState.contains(.visible) else {
-            shortcutRefresh = nil
+            stopShortcutRefresh()
             return
         }
         guard shortcutRefresh == nil else { return }
         preferences.updateSystemShortcuts(HotKeys.systemShortcuts())
-        shortcutRefresh = Timer.publish(every: 2, tolerance: 0.25, on: .main, in: .common)
-            .autoconnect()
-            .sink { [weak self] _ in
+        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
                 self?.preferences.updateSystemShortcuts(HotKeys.systemShortcuts())
             }
+        }
+        timer.tolerance = 0.5
+        RunLoop.main.add(timer, forMode: .common)
+        shortcutRefresh = timer
     }
 
     func windowDidChangeOcclusionState(_ notification: Notification) { updateShortcutRefresh() }
     func windowWillClose(_ notification: Notification) {
-        shortcutRefresh = nil
+        stopShortcutRefresh()
+        if let window = settings?.window {
+            savedWindowOrigin = window.frame.origin
+            // Release the SwiftUI hosting graph after AppKit finishes closing,
+            // while keeping the AppWindow instance for single-window reopens.
+            DispatchQueue.main.async { [weak self, weak window] in
+                guard let self, let window, !window.isVisible, self.session.page == nil else { return }
+                window.contentViewController = nil
+            }
+        }
         session.close()
     }
-    func windowDidMiniaturize(_ notification: Notification) { session.interruptTrial() }
+    func windowDidMiniaturize(_ notification: Notification) {
+        stopShortcutRefresh()
+        session.interruptTrial()
+    }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         openPreferences()
@@ -224,13 +308,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        preferences.refreshLogin()
-        if shortcutRefresh != nil { preferences.updateSystemShortcuts(HotKeys.systemShortcuts()) }
+        if session.page == .settings {
+            preferences.refreshLogin()
+            if shortcutRefresh != nil {
+                preferences.updateSystemShortcuts(HotKeys.systemShortcuts())
+            }
+        }
     }
     func applicationDidResignActive(_ notification: Notification) { session.interruptTrial() }
     func applicationDidChangeScreenParameters(_ notification: Notification) { restore() }
 
     func applicationWillTerminate(_ notification: Notification) {
+        stopShortcutRefresh()
         restore()
         preferences.stop()
     }

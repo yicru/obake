@@ -1,3 +1,5 @@
+use std::sync::OnceLock;
+
 use objc2_foundation::NSBundle;
 use objc2_service_management::{SMAppService, SMAppServiceStatus as Status};
 
@@ -11,8 +13,11 @@ pub(super) enum Login {
 }
 
 pub(super) fn bundled() -> bool {
-    let bundle = NSBundle::mainBundle();
-    bundle.bundlePath().to_string().ends_with(".app") && bundle.bundleIdentifier().is_some()
+    static BUNDLED: OnceLock<bool> = OnceLock::new();
+    *BUNDLED.get_or_init(|| {
+        let bundle = NSBundle::mainBundle();
+        bundle.bundlePath().to_string().ends_with(".app") && bundle.bundleIdentifier().is_some()
+    })
 }
 
 impl Login {

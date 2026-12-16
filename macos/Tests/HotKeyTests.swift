@@ -42,4 +42,40 @@ struct HotKeyTests {
         }
         #expect(bindings.count == 156)
     }
+
+    @MainActor
+    @Test func directCoreFoundationParsingMatchesDictionaryParsing() throws {
+        let entries: [[String: Any]] = [
+            [
+                kHISymbolicHotKeyEnabled: true,
+                kHISymbolicHotKeyCode: NSNumber(value: kVK_ANSI_M),
+                kHISymbolicHotKeyModifiers: NSNumber(value: controlKey | optionKey | cmdKey)
+            ],
+            [
+                kHISymbolicHotKeyEnabled: false,
+                kHISymbolicHotKeyCode: NSNumber(value: kVK_ANSI_O),
+                kHISymbolicHotKeyModifiers: NSNumber(value: controlKey | optionKey | cmdKey)
+            ],
+            [
+                kHISymbolicHotKeyEnabled: true,
+                kHISymbolicHotKeyCode: NSNumber(value: kVK_ANSI_K),
+                kHISymbolicHotKeyModifiers: NSNumber(value: controlKey | optionKey)
+            ],
+            [
+                kHISymbolicHotKeyEnabled: true,
+                kHISymbolicHotKeyCode: NSNumber(value: kVK_Space),
+                kHISymbolicHotKeyModifiers: NSNumber(value: cmdKey)
+            ],
+            [
+                kHISymbolicHotKeyEnabled: true,
+                kHISymbolicHotKeyCode: NSNumber(value: -1),
+                kHISymbolicHotKeyModifiers: NSNumber(value: controlKey | cmdKey)
+            ],
+            [:]
+        ]
+        let expected = Set(entries.compactMap(Shortcut.init(symbolicHotKey:)))
+        let parsed = HotKeys.parseSymbolicHotKeys(entries as CFArray)
+        #expect(parsed == expected)
+        #expect(parsed == [Shortcut(), try #require(Shortcut(.controlOption, "K"))])
+    }
 }

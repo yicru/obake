@@ -88,8 +88,12 @@ impl Settings {
             modifiers.addItemWithTitle(&NSString::from_str(symbol));
         }
         let letters = popup(173., 78.);
-        for letter in 'A'..='Z' {
-            letters.addItemWithTitle(&NSString::from_str(&letter.to_string()));
+        const LETTERS: [&str; 26] = [
+            "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q",
+            "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
+        ];
+        for letter in LETTERS {
+            letters.addItemWithTitle(&NSString::from_str(letter));
         }
         button("適用", sel!(saveShortcut:), 257., 272., 90.);
         let shortcut_status = label("", 210., 60.);
@@ -128,7 +132,11 @@ impl Settings {
     }
 
     pub(super) fn selected(&self) -> Option<Shortcut> {
-        let key = ('A'..='Z').nth(self.letters.indexOfSelectedItem().try_into().ok()?)?;
+        let letter_index: u8 = self.letters.indexOfSelectedItem().try_into().ok()?;
+        if letter_index >= 26 {
+            return None;
+        }
+        let key = (b'A' + letter_index) as char;
         Shortcut::new(self.modifiers.indexOfSelectedItem().try_into().ok()?, key)
     }
 
@@ -139,9 +147,7 @@ impl Settings {
     }
 
     pub(super) fn set_shortcut(&self, active: Option<Shortcut>, error: Option<String>) {
-        let current = active
-            .map(Shortcut::label)
-            .unwrap_or_else(|| "未登録".to_string());
+        let current = active.map(Shortcut::label_str).unwrap_or("未登録");
         let message = format!("使用中のキー　{current}\n{}", error.unwrap_or_default());
         self.shortcut_status
             .setStringValue(&NSString::from_str(&message));

@@ -28,6 +28,8 @@ const WIDE_POINTS: f64 = 5000.0;
 struct Controls {
     divider: Retained<NSStatusItem>,
     state: Cell<Divider>,
+    applied: Cell<bool>,
+    active_hotkey_id: Cell<Option<u32>>,
     hotkeys: RefCell<Hotkeys>,
     menu: Retained<NSMenu>,
     settings: OnceCell<Settings>,
@@ -50,7 +52,7 @@ define_class!(
         fn did_launch(&self, _notification: &NSNotification) {
             self.apply(Divider::Normal);
             hotkeys::install_handler();
-            let result = self.ivars().hotkeys.borrow_mut().apply(hotkeys::preference());
+            let result = self.apply_hotkey(hotkeys::preference());
             let defaults = NSUserDefaults::standardUserDefaults();
             let seen = ns_string!("HasSeenSetup");
             if result.is_err() || !defaults.boolForKey(seen) || !login::bundled() {
@@ -112,7 +114,7 @@ define_class!(
         fn save_shortcut(&self, _sender: &AnyObject) {
             let settings = self.settings();
             if let Some(next) = settings.selected() {
-                let result = self.ivars().hotkeys.borrow_mut().apply(next);
+                let result = self.apply_hotkey(next);
                 settings.set_shortcut(self.active_shortcut(), result.err());
             }
         }
@@ -140,6 +142,17 @@ impl Controller {
         self.ivars().hotkeys.try_borrow().ok()?.active()
     }
 
+    fn active_hotkey_id(&self) -> Option<u32> {
+        self.ivars().active_hotkey_id.get()
+    }
+
+    fn apply_hotkey(&self, next: Shortcut) -> Result<(), String> {
+        let mut hotkeys = self.ivars().hotkeys.borrow_mut();
+        let result = hotkeys.apply(next);
+        self.ivars().active_hotkey_id.set(hotkeys.active_id());
+        result
+    }
+
     fn settings(&self) -> &Settings {
         self.ivars().settings.get_or_init(|| {
             let settings = Settings::new(self);
@@ -163,6 +176,10 @@ impl Controller {
 
     fn apply(&self, state: Divider) {
         let controls = self.ivars();
+        if controls.applied.get() && controls.state.get() == state {
+            return;
+        }
+        controls.applied.set(true);
         controls.state.set(state);
         controls.divider.setLength(match state {
             Divider::Normal => NSVariableStatusItemLength,
@@ -204,6 +221,8 @@ pub fn run() -> Result<(), &'static str> {
     let allocated = Controller::alloc(mtm).set_ivars(Controls {
         divider,
         state: Cell::default(),
+        applied: Cell::new(false),
+        active_hotkey_id: Cell::new(None),
         hotkeys: RefCell::default(),
         menu: menu.clone(),
         settings: OnceCell::new(),
