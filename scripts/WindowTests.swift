@@ -68,6 +68,57 @@ enum WindowTests {
         Application.main()
     }
 
+    static func checkPanelContent() -> [String] {
+        var issues = [String]()
+        let visible = CGRect(x: 0, y: 0, width: 1400, height: 900)
+        let anchor = CGPoint(x: 1300, y: 850)
+        // The same host can supply all 17 windows on macOS 26.
+        let items = (1...17).map { PanelItem(window: StatusWindow(id: UInt32($0), pid: getpid(),
+                                                                  frame: .zero, onScreen: false)) }
+        var options = ExpansionPreferences()
+        options.showFilter = true
+        options.closeOnBlur = false
+        for layout in [ExpansionLayout.bar, .list] {
+            options.layout = layout
+            let denied = ExpansionPanel(options: options, items: items, visible: visible, anchor: anchor,
+                                        accessibility: false)
+            guard let surface = denied.contentView else { fail("Missing permission panel") }
+            let actions = surface.subviews.compactMap { $0 as? NSButton }
+            let labels = surface.subviews.compactMap { $0 as? NSTextField }
+            if surface.subviews.contains(where: { $0 is NSScrollView }) || denied.search != nil ||
+                denied.frame.height > 110 || denied.frame.width > 400 {
+                issues.append("\(layout) exposed item content without Accessibility (\(denied.frame.size))")
+            }
+            if labels.count != 1 || labels.first?.stringValue != String(localized: "layout.axMissing") ||
+                Set(actions.map(\.title)) != [String(localized: "login.systemSettings"), String(localized: "menu.restore")] ||
+                !actions.allSatisfy({ surface.bounds.contains($0.frame) && !$0.isHidden }) {
+                issues.append("\(layout) needs a direct System Settings action and Show All")
+            }
+            denied.close()
+        }
+        let filtered = ExpansionPanel(options: options, items: items, visible: visible, anchor: anchor,
+                                      accessibility: true)
+        guard let field = filtered.search,
+              let scroll = filtered.contentView?.subviews.compactMap({ $0 as? NSScrollView }).first
+        else { fail("Missing filterable list") }
+        let full = filtered.frame
+        let searchY = field.frame.maxY
+        if scroll.frame.height != 320 || !scroll.hasVerticalScroller { issues.append("Expected ten visible rows") }
+        field.stringValue = "NO MATCH"
+        filtered.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+        if filtered.frame.height != full.height - 9 * 32 || filtered.frame.maxY != full.maxY ||
+            scroll.frame.height != 32 || field.frame.maxY + 9 * 32 != searchY {
+            issues.append("Empty result did not shrink to one row at the same anchor (\(filtered.frame.height) pt)")
+        }
+        field.stringValue = ""
+        filtered.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+        if filtered.frame != full || field.frame.maxY != searchY || scroll.frame.height != 320 {
+            issues.append("Clearing the filter did not restore the full list")
+        }
+        filtered.close()
+        return issues
+    }
+
     static func checkLayouts(_ controller: AppController, _ content: SettingsViewController) async {
         func card(_ layout: String, in view: NSView) -> NSButton? {
             if view.identifier?.rawValue == "layout." + layout { return view as? NSButton }
@@ -76,6 +127,14 @@ enum WindowTests {
             }
             return nil
         }
+        func showsRestoreHint(_ view: NSView) -> Bool {
+            if view.isHidden { return false }
+            if let label = view as? NSTextField,
+               label.stringValue == String(localized: "settings.restoreHint") { return true }
+            return view.subviews.contains { showsRestoreHint($0) }
+        }
+        var issues = checkPanelContent()
+        if !showsRestoreHint(content.view) { issues.append("Missing inline restore hint") }
         guard let bar = card("bar", in: content.view), let list = card("list", in: content.view),
               let inline = card("inline", in: content.view), inline.state == .on,
               content.layoutDetails?.isHidden == true else { fail("Missing Inline default or cards") }
@@ -97,6 +156,7 @@ enum WindowTests {
             !existing.contains($0.id) && $0.matches(fixtureRect())
         }) else { fail("Cannot match the AppKit fixture to a Quartz status window") }
         bar.performClick(nil)
+        if showsRestoreHint(content.view) { issues.append("Floating bar shows inline restore hint") }
         try? await Task.sleep(for: .milliseconds(250))
         guard let folded = original.current, folded.matches(fixtureRect()), !folded.onScreen,
               StatusWindow.read().filter({ $0.id == original.id }).count == 1 else {
@@ -124,6 +184,7 @@ enum WindowTests {
         guard controller.panel == nil, !panel.isVisible, controller.session.divider == .wide
         else { fail("Panel toggle did not preserve folded state") }
         list.performClick(nil)
+        if showsRestoreHint(content.view) { issues.append("Vertical list shows inline restore hint") }
         guard controller.preferences.expansion.layout == .list, !controller.preferences.expansion.showFilter
         else { fail("Missing vertical list default") }
         var options = controller.preferences.expansion
@@ -160,7 +221,9 @@ enum WindowTests {
         inline.performClick(nil)
         guard controller.preferences.expansion.layout == .inline, controller.session.divider == .normal,
               content.layoutDetails?.isHidden == true else { fail("Did not restore Inline") }
+        if !showsRestoreHint(content.view) { issues.append("Inline hint did not return") }
         NSStatusBar.system.removeStatusItem(fixture)
+        if !issues.isEmpty { fail(issues.joined(separator: "\n")) }
     }
 
     static func checkSelectionWarnings() {
