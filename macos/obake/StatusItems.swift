@@ -215,6 +215,12 @@ struct PanelItem {
     let name: String
     let icon: NSImage
 
+    init(window: StatusWindow, name: String, icon: NSImage) {
+        self.window = window
+        self.name = name
+        self.icon = icon
+    }
+
     @MainActor init(window: StatusWindow, position: Int) {
         self.window = window
         let app = NSRunningApplication(processIdentifier: window.sourcePID ?? window.pid)

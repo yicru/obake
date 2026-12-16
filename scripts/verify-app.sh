@@ -17,7 +17,10 @@ if command -v dyld_info >/dev/null; then
     dyld_info -linked_dylibs "$linked" | grep -E 'delay-init[[:space:]]+.*ScreenCaptureKit\.framework/'
 fi
 otool -L "$linked" | grep -F '@rpath/Sparkle.framework/'
-if otool -L "$linked" | grep -E 'SwiftUI|Combine|Observation|RealityKit|Metal\.framework|CoreImage\.framework'; then
+# SwiftUI and its system dependencies (including SwiftUICore, Combine and
+# Observation) support the transient menus and the settings window.
+otool -L "$linked" | grep -F '/SwiftUI.framework/'
+if otool -L "$linked" | grep -E 'RealityKit|Metal\.framework|CoreImage\.framework'; then
     echo "Unexpected heavy framework linked into obake" >&2
     exit 1
 fi

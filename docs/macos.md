@@ -119,3 +119,24 @@ Mac くん・宮前さん向け。比較用に v0.3.3 と PR 版を同じ画面�
 | `linux` | 旧 Rust 版の整形・check・テスト・Clippy |
 
 [Release](../.github/workflows/release.yml) のドライランは PR と手動実行で [ZIP と更新情報](release.md)を検証する。
+
+### アドホック署名版で実機プレビューを撮影する
+
+MacBook Pro の内蔵画面をメインにし、通常版を終了する。メイン画面全体が写るため、壁紙の上に個人情報やターミナルが残らないようにする。撮影元のターミナルに画面収録の許可がある環境で、リポジトリのルートから実行する。
+
+```sh
+./scripts/build-app-clt.sh
+./scripts/preview-panels.sh
+```
+
+`build/previews.XXXXXX/` にライト・ダーク各8枚が保存される。外観指定はプレビューのプロセスだけに適用する。壁紙やメニューバーも切り替えて確認するときは、システムの外観を選んでから次のように1枚ずつ開き、撮影後に Esc で終了する。
+
+```sh
+OBAKE_PREVIEW_PANEL=list-filter build/obake.app/Contents/MacOS/obake
+```
+
+`list` と `list-filter` は標準アプリ10件を検索欄なし・ありで表示する。`bar` は横バー、`permission` と `empty` は未許可・項目なしの案内、`settings-mode1`〜`settings-mode3` は各方式の設定。撮影用の権限状態と登録キーは見本で、実際の権限要求、項目探索、撮影、キー登録、設定保存は行わない。未指定の通常起動ではプレビューを使わない。
+
+- [Materials](https://developer.apple.com/design/human-interface-guidelines/materials) と [SwiftUI の Liquid Glass](https://developer.apple.com/documentation/swiftui/applying-liquid-glass-to-custom-views) に沿い、浮遊層の四隅と背景の境界を確認。直角の灰色の枠、影の切れ、虫眼鏡と入力文字の重なりがないこと。
+- [Menus](https://developer.apple.com/design/human-interface-guidelines/menus)、[Popovers](https://developer.apple.com/design/human-interface-guidelines/popovers)、[Layout](https://developer.apple.com/design/human-interface-guidelines/layout) に沿い、メニューバー下の間隔、ノッチと画面端、選択・解除の操作を確認。
+- [Settings](https://developer.apple.com/design/human-interface-guidelines/settings)、[Toggles](https://developer.apple.com/design/human-interface-guidelines/toggles)、[Buttons](https://developer.apple.com/design/human-interface-guidelines/buttons) に沿い、標準グループの区切り、タイルの選択枠、許可状態、各操作のラベルを確認。[Accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility) の「透明度を下げる」「コントラストを上げる」「視差効果を減らす」でも試す。

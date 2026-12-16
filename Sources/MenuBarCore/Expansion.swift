@@ -66,9 +66,12 @@ public struct ItemSelection: Sendable {
 }
 
 public enum PanelPlacement {
-    public static let inset: CGFloat = 6
+    public static let margin: CGFloat = 6
+    public static let inset: CGFloat = 8
+    public static let radius: CGFloat = 20
+    public static let innerRadius = radius - inset
     public static let rowHeight: CGFloat = 30
-    public static let filterHeight: CGFloat = 28 + inset
+    public static let filterHeight: CGFloat = 30 + inset
 
     public static func listSize(matches: Int, showFilter: Bool) -> CGSize {
         // The no-results label takes the place of a single row.

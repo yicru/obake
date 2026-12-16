@@ -1,144 +1,275 @@
 import AppKit
 import MenuBarCore
 import QuartzCore
+import SwiftUI
 
 private enum PanelStyle {
-    static let radius: CGFloat = 20
-    static let innerRadius = radius - PanelPlacement.inset
-    static let barDiameter: CGFloat = 32
-    static let barStride = barDiameter + 2
+    static let barInset: CGFloat = 6
+    static let diameter: CGFloat = 32
+    static let spacing: CGFloat = 2
 
     static func barWidth(_ count: Int) -> CGFloat {
-        barDiameter + CGFloat(count - 1) * barStride
+        (diameter + spacing) * CGFloat(count) - spacing
     }
 }
 
-// Keep the system field editor, marked text and cancel button. Only the
-// background and symbol change, without adding another layer of glass.
-final class PanelFilter: NSSearchField {
-    var cornerRadius: CGFloat { PanelStyle.innerRadius }
-
-    override var searchButtonBounds: NSRect {
-        NSRect(x: 9, y: bounds.midY - 8, width: 16, height: 16)
+// AppKit owns the screen coordinates and key events. The only painted surface
+// is the SwiftUI shape, inset from the window edges for its optical effects.
+@MainActor
+class GlassPanel: NSPanel {
+    var surfaceFrame: CGRect {
+        frame.insetBy(dx: PanelPlacement.margin, dy: PanelPlacement.margin)
     }
 
-    override var cancelButtonBounds: NSRect {
-        NSRect(x: bounds.maxX - 25, y: bounds.midY - 8, width: 16, height: 16)
+    init(surface: CGRect) {
+        super.init(contentRect: surface.insetBy(dx: -PanelPlacement.margin, dy: -PanelPlacement.margin),
+                   styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
+                   backing: .buffered, defer: false)
+        isReleasedWhenClosed = false
+        hidesOnDeactivate = false
+        level = .popUpMenu
+        collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .transient]
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        animationBehavior = .none
     }
 
-    override var searchTextBounds: NSRect {
-        let height = min(18, super.searchTextBounds.height)
-        return NSRect(x: 30, y: floor((bounds.height - height) / 2), width: bounds.width - 60, height: height)
+    func host<Content: View>(_ view: Content) {
+        let host = NSHostingView(rootView: view.padding(PanelPlacement.margin))
+        host.sizingOptions = []
+        host.safeAreaRegions = []
+        host.wantsLayer = true
+        host.layer?.isOpaque = false
+        host.layer?.backgroundColor = NSColor.clear.cgColor
+        host.focusRingType = .none
+        contentView = host
     }
-
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.labelColor.withAlphaComponent(0.07).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: cornerRadius, yRadius: cornerRadius).fill()
-        super.draw(dirtyRect)
-    }
-}
-
-private final class MenuLabel: NSTextField {
-    override var allowsVibrancy: Bool { false }
-}
-
-final class PanelButton: NSButton {
-    let icon = NSImageView()
-    let nameLabel: NSTextField?
-    var highlightRadius: CGFloat { nameLabel == nil ? bounds.height / 2 : PanelStyle.innerRadius }
-
-    init(list: Bool) {
-        nameLabel = list ? MenuLabel(labelWithString: "") : nil
-        super.init(frame: .zero)
-        title = ""
-        isBordered = false
-        icon.imageScaling = .scaleProportionallyUpOrDown
-        icon.setAccessibilityElement(false)
-        addSubview(icon)
-        // The button cell dims its content in a non-key panel. Keep its
-        // tracking and accessibility, but render the icon and name ourselves.
-        if let nameLabel {
-            nameLabel.font = .menuFont(ofSize: 13)
-            nameLabel.textColor = .labelColor
-            nameLabel.lineBreakMode = .byTruncatingTail
-            nameLabel.setAccessibilityElement(false)
-            addSubview(nameLabel)
-        }
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        super.hitTest(point) == nil ? nil : self
-    }
-
-    override func layout() {
-        super.layout()
-        let x = nameLabel == nil ? bounds.midX - 9 : 10
-        icon.frame = NSRect(x: x, y: bounds.midY - 9, width: 18, height: 18)
-        if let nameLabel {
-            let left = icon.frame.maxX + 7
-            let height = nameLabel.intrinsicContentSize.height
-            nameLabel.frame = NSRect(x: left, y: floor((bounds.height - height) / 2),
-                                     width: max(0, bounds.width - left - 12), height: height)
-        }
-    }
-
-    var highlightedRow = false {
-        didSet {
-            setAccessibilitySelected(highlightedRow)
-            needsDisplay = true
-        }
-    }
-    private var hovering = false { didSet { needsDisplay = true } }
-    var highlightColor: NSColor? {
-        if isHighlighted { return .labelColor.withAlphaComponent(0.18) }
-        if highlightedRow { return .controlAccentColor.withAlphaComponent(hovering ? 0.24 : 0.16) }
-        return hovering ? .labelColor.withAlphaComponent(0.10) : nil
-    }
-    private var tracking: NSTrackingArea?
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-                                  owner: self, userInfo: nil)
-        addTrackingArea(area)
-        tracking = area
-    }
-
-    override func mouseEntered(with event: NSEvent) { hovering = true }
-    override func mouseExited(with event: NSEvent) { hovering = false }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let highlightColor else { return }
-        highlightColor.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: highlightRadius, yRadius: highlightRadius).fill()
-    }
-}
-
-private final class RowsView: NSView {
-    override var isFlipped: Bool { true }
 }
 
 @MainActor
-final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
-    private let options: ExpansionPreferences
+final class PanelModel: ObservableObject {
+    let options: ExpansionPreferences
+    let accessibility: Bool
+    @Published var items: [PanelItem]
+    @Published var snapshots: [CGWindowID: NSImage] = [:]
+    @Published var selection: ItemSelection
+    @Published var hover: Int?
+    @Published var query = "" {
+        didSet {
+            guard query != oldValue else { return }
+            hover = nil
+            selection.filter(query)
+            panel?.filterChanged()
+        }
+    }
+    weak var panel: ExpansionPanel?
+
+    var hasFilter: Bool { !items.isEmpty && options.layout == .list && options.showFilter }
+    var message: String { String(localized: accessibility ? "panel.empty" : "layout.axMissing") }
+    var settingsTitle: String { String(localized: accessibility ? "menu.settings" : "login.systemSettings") }
+
+    init(options: ExpansionPreferences, items: [PanelItem], accessibility: Bool) {
+        self.options = options
+        self.accessibility = accessibility
+        self.items = accessibility ? items : []
+        selection = ItemSelection(self.items.map(\.name))
+    }
+
+    var size: CGSize {
+        if items.isEmpty { return CGSize(width: 352, height: 100) }
+        if options.layout == .list {
+            return PanelPlacement.listSize(matches: selection.matches.count, showFilter: hasFilter)
+        }
+        return CGSize(width: 2 * PanelStyle.barInset + PanelStyle.barWidth(items.count),
+                      height: 2 * PanelStyle.barInset + PanelStyle.diameter)
+    }
+
+    func hover(_ index: Int, inside: Bool) {
+        guard inside || hover == index else { return }
+        hover = inside ? index : nil
+        if options.layout == .bar && options.showTooltips { panel?.updateTooltip(hover) }
+    }
+}
+
+private struct FilterField: View {
+    @ObservedObject var model: PanelModel
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("panel.filter", text: $model.query)
+                .textFieldStyle(.plain)
+                .focusEffectDisabled()
+                .focused($focused)
+                .accessibilityIdentifier("panel.filter")
+            if !model.query.isEmpty {
+                Button {
+                    model.query = ""
+                    focused = true
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20, height: 24)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("panel.clear")
+            }
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 6)
+        .frame(height: PanelPlacement.filterHeight - PanelPlacement.inset)
+        // A recessed field in the menu's glass, without a second backdrop.
+        .background(.quaternary, in: .rect(cornerRadius: PanelPlacement.innerRadius))
+        .onAppear { focused = true }
+    }
+}
+
+private struct ExpansionMenu: View {
+    @ObservedObject var model: PanelModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var appeared = false
+
+    var body: some View {
+        GlassEffectContainer(spacing: 0) {
+            if model.items.isEmpty {
+                guidance
+                    .glassEffect(.regular, in: .rect(cornerRadius: PanelPlacement.radius))
+            } else if model.options.layout == .list {
+                list
+                    .glassEffect(.regular, in: .rect(cornerRadius: PanelPlacement.radius))
+            } else {
+                bar
+                    .glassEffect(.regular, in: .capsule)
+            }
+        }
+        .font(.system(size: 13))
+        .foregroundStyle(.primary)
+        .opacity(appeared || reduceMotion ? 1 : 0)
+        .scaleEffect(appeared || reduceMotion ? 1 : 0.98, anchor: .top)
+        .onAppear {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) { appeared = true }
+        }
+    }
+
+    private var guidance: some View {
+        VStack(spacing: 10) {
+            Text(model.message)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Button(model.settingsTitle) { model.panel?.onSettings?() }
+                    .accessibilityIdentifier("panel.settings")
+                Button("menu.restore") { model.panel?.onRestore?() }
+                    .accessibilityIdentifier("panel.restore")
+            }
+            .buttonStyle(.glass)
+        }
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var list: some View {
+        VStack(spacing: PanelPlacement.inset) {
+            if model.hasFilter { FilterField(model: model) }
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        if model.selection.matches.isEmpty {
+                            Text("panel.noResults")
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: PanelPlacement.rowHeight)
+                        }
+                        ForEach(model.selection.matches, id: \.self) { index in
+                            row(index).id(index)
+                        }
+                    }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .onChange(of: model.selection.selected) { _, index in
+                    if let index { reader.scrollTo(index) }
+                }
+            }
+        }
+        .padding(PanelPlacement.inset)
+    }
+
+    private func icon(_ index: Int) -> some View {
+        let item = model.items[index]
+        return Image(nsImage: model.snapshots[item.window.id] ?? item.icon)
+            .resizable()
+            .scaledToFit()
+            .frame(width: 18, height: 18)
+            .clipShape(.rect(cornerRadius: 4))
+            .accessibilityHidden(true)
+    }
+
+    private func row(_ index: Int) -> some View {
+        let selected = (model.hover ?? model.selection.selected) == index
+        let shape = RoundedRectangle(cornerRadius: PanelPlacement.innerRadius, style: .continuous)
+        return Button {
+            model.panel?.choose(index)
+        } label: {
+            HStack(spacing: 8) {
+                icon(index)
+                Text(model.items[index].name).lineLimit(1).foregroundStyle(.primary)
+            }
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: PanelPlacement.rowHeight)
+            .contentShape(shape)
+            .background {
+                if selected {
+                    if contrast == .increased { shape.fill(.tertiary) }
+                    else { shape.fill(.quaternary) }
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .onHover { model.hover(index, inside: $0) }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var bar: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: PanelStyle.spacing) {
+                ForEach(model.items.indices, id: \.self) { index in
+                    Button {
+                        model.panel?.choose(index)
+                    } label: {
+                        icon(index)
+                            .frame(width: PanelStyle.diameter, height: PanelStyle.diameter)
+                            .contentShape(.circle)
+                            .glassEffect(model.hover == index ? .regular.interactive() : .identity, in: .circle)
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { model.hover(index, inside: $0) }
+                    .accessibilityLabel(model.items[index].name)
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .padding(PanelStyle.barInset)
+    }
+}
+
+@MainActor
+final class ExpansionPanel: GlassPanel {
+    let model: PanelModel
     private let availableFrame: CGRect
     private let menuAnchor: CGPoint
-    private var items: [PanelItem]
+    private var targetFrame: NSRect
     private var discovery: Task<Void, Never>?
     private var pendingChoice: Int?
-    private var captured = Set<CGWindowID>()
-    private var selection: ItemSelection
-    private let scroll = NSScrollView()
-    private let rows = RowsView()
-    private let empty = MenuLabel(labelWithString: "")
-    private var buttons = [PanelButton]()
-    private var targetFrame: NSRect
-    private(set) var search: PanelFilter?
     private var snapshots: Task<Void, Never>?
+    private var tooltipDelay: Task<Void, Never>?
+    private var tooltip: GlassPanel?
     private var closing = false
     var onClose: (() -> Void)?
     var onChoose: ((StatusWindow) -> Void)?
@@ -147,154 +278,46 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
 
     override var canBecomeKey: Bool { true }
 
-    init(options: ExpansionPreferences, windows: [StatusWindow], visible: CGRect, anchor: CGPoint,
-         accessibility: Bool) {
-        // Window Server can identify every item as Control Center. Without
-        // Accessibility there is no trustworthy list to display or capture.
+    static func available(on screen: NSScreen) -> CGRect {
+        screen.visibleFrame.insetBy(dx: PanelPlacement.margin, dy: PanelPlacement.margin)
+    }
+
+    static func anchor(on screen: NSScreen, x: CGFloat) -> CGPoint {
+        let bar = max(NSStatusBar.system.thickness, screen.safeAreaInsets.top)
+        return CGPoint(x: x, y: screen.frame.maxY - bar - PanelPlacement.margin)
+    }
+
+    convenience init(options: ExpansionPreferences, windows: [StatusWindow], visible: CGRect, anchor: CGPoint,
+                     accessibility: Bool) {
+        // Without AX, Window Server may identify every item as Control Center.
         let items = accessibility ? windows.enumerated().map {
             PanelItem(window: $0.element, position: $0.offset + 1)
         } : []
+        self.init(options: options, items: items, visible: visible, anchor: anchor, accessibility: accessibility)
+    }
+
+    init(options: ExpansionPreferences, items: [PanelItem], visible: CGRect, anchor: CGPoint, accessibility: Bool) {
         availableFrame = visible
         menuAnchor = anchor
-        self.options = options
-        self.items = items
-        selection = ItemSelection(items.map(\.name))
-        let list = options.layout == .list
-        let filter = list && options.showFilter && !items.isEmpty
-        let help = items.isEmpty
-        let inset = PanelPlacement.inset
-        let size: CGSize
-        if help {
-            size = CGSize(width: 344, height: 90)
-        } else if list {
-            size = PanelPlacement.listSize(matches: items.count, showFilter: filter)
-        } else {
-            size = CGSize(width: 2 * inset + PanelStyle.barWidth(items.count),
-                          height: 2 * inset + PanelStyle.barDiameter)
-        }
-        let frame = PanelPlacement.frame(size: size, visible: visible, anchor: anchor)
-        targetFrame = frame
-        super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
-                   backing: .buffered, defer: false)
-        isReleasedWhenClosed = false
-        hidesOnDeactivate = false
-        level = .popUpMenu
-        collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .transient]
-        isOpaque = false
-        backgroundColor = .clear
-        hasShadow = true
+        model = PanelModel(options: options, items: items, accessibility: accessibility)
+        targetFrame = PanelPlacement.frame(size: model.size, visible: visible, anchor: anchor)
+        super.init(surface: targetFrame)
         title = String(localized: "layout.title")
-        animationBehavior = .none
-        let glass = NSGlassEffectView(frame: NSRect(origin: .zero, size: frame.size))
-        glass.style = .regular
-        glass.cornerRadius = list || help ? PanelStyle.radius : frame.height / 2
-        glass.wantsLayer = true
-        let surface = NSView(frame: glass.bounds)
-        surface.autoresizingMask = [.width, .height]
-        glass.contentView = surface
-        contentView = glass
-
-        let width = frame.width - 2 * inset
-        if filter {
-            let field = PanelFilter(frame: NSRect(x: inset, y: frame.height - PanelPlacement.filterHeight,
-                                                  width: width, height: PanelPlacement.filterHeight - inset))
-            field.isBezeled = false
-            field.isBordered = false
-            field.drawsBackground = false
-            field.focusRingType = .none
-            field.font = .systemFont(ofSize: 13)
-            field.textColor = .labelColor
-            field.placeholderString = String(localized: "panel.filter")
-            field.setAccessibilityLabel(field.placeholderString)
-            let symbol = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
-            (field.cell as? NSSearchFieldCell)?.searchButtonCell?.image =
-                symbol?.withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
-            field.autoresizingMask = [.minYMargin]
-            field.delegate = self
-            surface.addSubview(field)
-            search = field
-        }
-
-        if help {
-            let label = MenuLabel(wrappingLabelWithString: String(localized:
-                accessibility ? "panel.empty" : "layout.axMissing"))
-            label.font = .systemFont(ofSize: 13)
-            label.textColor = .labelColor
-            label.alignment = .center
-            label.frame = NSRect(x: 16, y: 40, width: frame.width - 32, height: 40)
-            surface.addSubview(label)
-            let title = String(localized: accessibility ? "menu.settings" : "login.systemSettings")
-            let settingsButton = NSButton(title: title, target: self, action: #selector(settings))
-            let restore = NSButton(title: String(localized: "menu.restore"), target: self, action: #selector(showAll))
-            let restoreWidth = accessibility ? (width - inset) / 2 : 116
-            let settingsWidth = width - inset - restoreWidth
-            settingsButton.bezelStyle = .glass
-            settingsButton.frame = NSRect(x: inset, y: inset, width: settingsWidth, height: 28)
-            restore.bezelStyle = .glass
-            restore.frame = NSRect(x: settingsButton.frame.maxX + inset, y: inset, width: restoreWidth, height: 28)
-            surface.addSubview(settingsButton)
-            surface.addSubview(restore)
-            return
-        }
-
-        let header = filter ? PanelPlacement.filterHeight : 0
-        scroll.frame = NSRect(x: inset, y: inset, width: width, height: max(0, frame.height - 2 * inset - header))
-        scroll.autoresizingMask = [.height]
-        scroll.drawsBackground = false
-        scroll.scrollerStyle = .overlay
-        scroll.hasHorizontalScroller = !list && width < PanelStyle.barWidth(items.count)
-        scroll.autohidesScrollers = true
-        scroll.documentView = rows
-        surface.addSubview(scroll)
-        empty.stringValue = String(localized: "panel.noResults")
-        empty.alignment = .center
-        empty.font = .systemFont(ofSize: 13)
-        empty.textColor = .labelColor
-        rows.addSubview(empty)
-        for (index, item) in items.enumerated() {
-            let button = PanelButton(list: list)
-            configure(button, for: item)
-            button.tag = index
-            button.target = self
-            button.action = #selector(choose(_:))
-            rows.addSubview(button)
-            buttons.append(button)
-        }
-        layoutRows()
+        model.panel = self
+        host(ExpansionMenu(model: model))
     }
 
     func present() {
-        // Animate only presentation. Keep the window, hit targets and search
-        // editor at their final coordinates even on the first keystroke.
-        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = 0
-            fade.toValue = 1
-            let scale = CABasicAnimation(keyPath: "transform.scale")
-            scale.fromValue = 0.98
-            scale.toValue = 1
-            let entrance = CAAnimationGroup()
-            entrance.duration = 0.12
-            fade.duration = entrance.duration
-            scale.duration = entrance.duration
-            entrance.animations = [fade, scale]
-            entrance.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            contentView?.layer?.add(entrance, forKey: "panelEntrance")
-        }
         makeKeyAndOrderFront(nil)
-        guard !items.isEmpty else { return }
-        if let search { makeFirstResponder(search) }
-        let targets = items.map(\.window)
+        guard !model.items.isEmpty else { return }
+        let targets = model.items.map(\.window)
         resolveOwners(targets)
         snapshots = Task { [weak self] in
             await StatusSnapshots.load(targets) { [weak self] id, image in
-                guard let self, !closing, let index = items.firstIndex(where: { $0.window.id == id }) else {
-                    return
-                }
-                captured.insert(id)
+                guard let self, !closing else { return }
                 let scale = 18 / CGFloat(max(image.width, image.height))
                 let size = NSSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
-                buttons[index].icon.image = NSImage(cgImage: image, size: size)
+                model.snapshots[id] = NSImage(cgImage: image, size: size)
             }
         }
     }
@@ -307,90 +330,69 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
             return app.processIdentifier
         }
         discovery = Task { [weak self] in
-            // A toggle from Show All may still be folding the divider.
             if targets.contains(where: { $0.onScreen }) { try? await Task.sleep(for: .milliseconds(100)) }
             let owners = await StatusWindow.resolve(targets, applications: applications)
             guard !Task.isCancelled, let self, !closing else { return }
             discovery = nil
-            for index in items.indices {
-                var window = items[index].window
+            var resolved = model.items
+            for index in resolved.indices {
+                var window = resolved[index].window
                 guard let pid = owners[window.id] else { continue }
                 window.sourcePID = pid
-                items[index] = PanelItem(window: window, position: index + 1)
-                configure(buttons[index], for: items[index])
+                resolved[index] = PanelItem(window: window, position: index + 1)
             }
-            selection.updateNames(items.map(\.name), query: search?.stringValue ?? "")
-            layoutRows()
-            if let pendingChoice { onChoose?(items[pendingChoice].window) }
+            model.items = resolved
+            model.selection.updateNames(resolved.map(\.name), query: model.query)
+            resizeList()
+            if let pendingChoice { onChoose?(resolved[pendingChoice].window) }
         }
     }
 
-    private func configure(_ button: PanelButton, for item: PanelItem) {
-        let list = options.layout == .list
-        button.nameLabel?.stringValue = item.name
-        if !captured.contains(item.window.id) { button.icon.image = item.icon }
-        button.setAccessibilityLabel(item.name)
-        if !list && options.showTooltips { button.toolTip = item.name }
-    }
-
-    private func layoutRows() {
-        let list = options.layout == .list
-        let count = CGFloat(selection.matches.count)
-        let rowHeight = PanelPlacement.rowHeight
-        if list {
-            // Keep the field editor and its marked text alive while the panel
-            // grows or shrinks below the same menu-bar anchor.
-            let size = PanelPlacement.listSize(matches: selection.matches.count, showFilter: options.showFilter)
-            let target = PanelPlacement.frame(size: size, visible: availableFrame, anchor: menuAnchor)
-            // Compare destinations, since another keystroke can reverse an
-            // in-flight resize before the first frame has even been drawn.
-            if target != targetFrame {
-                targetFrame = target
-                if isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                    NSAnimationContext.runAnimationGroup { context in
-                        context.duration = 0.1
-                        context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                        animator().setFrame(target, display: true)
-                    }
-                } else {
-                    setFrame(target, display: true)
-                    contentView?.layoutSubtreeIfNeeded()
-                }
-            }
-            let header = search == nil ? 0 : PanelPlacement.filterHeight
-            scroll.hasVerticalScroller = count * rowHeight > target.height - 2 * PanelPlacement.inset - header
-        }
-        let width = scroll.contentSize.width
-        let diameter = PanelStyle.barDiameter
-        rows.frame.size = NSSize(width: list ? width : max(width, PanelStyle.barWidth(items.count)),
-                                 height: list ? max(rowHeight, count * rowHeight) : diameter)
-        let labelHeight = empty.intrinsicContentSize.height
-        empty.frame = NSRect(x: 0, y: floor((rowHeight - labelHeight) / 2), width: width, height: labelHeight)
-        empty.isHidden = count > 0
-        for button in buttons { button.isHidden = true }
-        for (row, index) in selection.matches.enumerated() {
-            let button = buttons[index]
-            button.isHidden = false
-            button.frame = list
-                ? NSRect(x: 0, y: CGFloat(row) * rowHeight, width: width, height: rowHeight)
-                : NSRect(x: CGFloat(row) * PanelStyle.barStride, y: 0, width: diameter, height: diameter)
-        }
-        if list { highlightSelection() }
-    }
-
-    private func highlightSelection() {
-        for button in buttons { button.highlightedRow = button.tag == selection.selected }
-        if let index = selection.selected {
-            let button = buttons[index]
-            button.scrollToVisible(button.bounds)
-            NSAccessibility.post(element: button, notification: .selectedChildrenChanged)
-        }
-    }
-
-    func controlTextDidChange(_ notification: Notification) {
+    fileprivate func filterChanged() {
         pendingChoice = nil
-        selection.filter(search?.stringValue ?? "")
-        layoutRows()
+        resizeList()
+    }
+
+    private func resizeList() {
+        guard !closing, model.options.layout == .list else { return }
+        let next = PanelPlacement.frame(size: model.size, visible: availableFrame, anchor: menuAnchor)
+        // A keystroke can reverse the destination before the first animation frame.
+        guard next != targetFrame else { return }
+        targetFrame = next
+        let target = next.insetBy(dx: -PanelPlacement.margin, dy: -PanelPlacement.margin)
+        if isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.1
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                animator().setFrame(target, display: true)
+            }
+        } else {
+            setFrame(target, display: true)
+        }
+    }
+
+    fileprivate func updateTooltip(_ index: Int?) {
+        tooltipDelay?.cancel()
+        tooltip?.close()
+        tooltip = nil
+        guard let index, !closing else { return }
+        tooltipDelay = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled, let self, !closing, model.hover == index else { return }
+            let name = model.items[index].name
+            let font = NSFont.systemFont(ofSize: 11.5)
+            let width = min(260, ceil((name as NSString).size(withAttributes: [.font: font]).width) + 24)
+            let anchor = CGPoint(x: NSEvent.mouseLocation.x + width / 2, y: surfaceFrame.minY - 6)
+            let frame = PanelPlacement.frame(size: CGSize(width: width, height: 26),
+                                             visible: availableFrame, anchor: anchor)
+            let tip = GlassPanel(surface: frame)
+            tip.ignoresMouseEvents = true
+            tip.host(Text(name).font(.system(size: 11.5)).lineLimit(1)
+                .padding(.horizontal, 10).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .glassEffect(.regular, in: .capsule))
+            tip.orderFrontRegardless()
+            tooltip = tip
+        }
     }
 
     override func sendEvent(_ event: NSEvent) {
@@ -399,13 +401,13 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
             switch event.keyCode {
             case 53: close(); return
             case 125, 126:
-                guard options.layout == .list else { break }
-                selection.move(up: event.keyCode == 126)
-                highlightSelection()
+                guard model.options.layout == .list else { break }
+                model.hover = nil
+                model.selection.move(up: event.keyCode == 126)
                 return
             case 36, 76:
-                guard options.layout == .list else { break }
-                if !event.isARepeat, let index = selection.selected { choose(buttons[index]) }
+                guard model.options.layout == .list else { break }
+                if !event.isARepeat, let index = model.hover ?? model.selection.selected { choose(index) }
                 return
             default: break
             }
@@ -413,32 +415,32 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
         super.sendEvent(event)
     }
 
-    @objc private func choose(_ sender: NSButton) {
-        guard !closing else { return }
-        if discovery != nil {
-            pendingChoice = sender.tag
-        } else {
-            onChoose?(items[sender.tag].window)
-        }
+    fileprivate func choose(_ index: Int) {
+        guard !closing, model.selection.matches.contains(index) else { return }
+        if discovery != nil { pendingChoice = index }
+        else { onChoose?(model.items[index].window) }
     }
-
-    @objc private func settings() { onSettings?() }
-    @objc private func showAll() { onRestore?() }
 
     override func resignKey() {
         super.resignKey()
-        if options.closeOnBlur { close() }
+        if model.options.closeOnBlur { close() }
     }
 
     override func close() {
         guard !closing else { return }
         closing = true
-        contentView?.layer?.removeAnimation(forKey: "panelEntrance")
         discovery?.cancel()
         discovery = nil
         snapshots?.cancel()
         snapshots = nil
+        updateTooltip(nil)
+        model.panel = nil
         super.close()
+        contentView = nil
         onClose?()
+        onClose = nil
+        onChoose = nil
+        onSettings = nil
+        onRestore = nil
     }
 }
