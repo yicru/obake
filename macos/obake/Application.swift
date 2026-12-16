@@ -1,17 +1,60 @@
 import AppKit
-import Combine
 import MenuBarCore
 import Sparkle
-import SwiftUI
 
-/// AppKit resolves the same name from compiled assets or loose PNG/@2x pairs.
+/// Pre-rasterize both template icons into in-memory DeviceRGB bitmaps once so
+/// NSStatusBarButton never re-decodes URLs or runs ColorSync LUT conversions on toggle.
 @MainActor
 enum MenuMark {
+    static let normal: NSImage = load("menubar-normal")
+    static let folded: NSImage = load("menubar-folded")
+
     static func image(folded: Bool) -> NSImage {
-        let name = folded ? "menubar-folded" : "menubar-normal"
-        let image = Bundle.main.image(forResource: NSImage.Name(name))
-            ?? NSImage(named: NSImage.Name(name))
-            ?? NSImage(size: NSSize(width: 18, height: 18))
+        folded ? Self.folded : Self.normal
+    }
+
+    private static func load(_ name: String) -> NSImage {
+        let size = NSSize(width: 18, height: 18)
+        guard let source = Bundle.main.image(forResource: NSImage.Name(name))
+            ?? NSImage(named: NSImage.Name(name)) else {
+            let empty = NSImage(size: size)
+            empty.isTemplate = true
+            return empty
+        }
+        let image = NSImage(size: size)
+        for scale in [1, 2] {
+            let pixels = 18 * scale
+            guard let rep = NSBitmapImageRep(
+                bitmapDataPlanes: nil,
+                pixelsWide: pixels,
+                pixelsHigh: pixels,
+                bitsPerSample: 8,
+                samplesPerPixel: 4,
+                hasAlpha: true,
+                isPlanar: false,
+                colorSpaceName: .deviceRGB,
+                bytesPerRow: 0,
+                bitsPerPixel: 0
+            ) else { continue }
+            rep.size = size
+            NSGraphicsContext.saveGraphicsState()
+            if let context = NSGraphicsContext(bitmapImageRep: rep) {
+                NSGraphicsContext.current = context
+                source.draw(
+                    in: NSRect(origin: .zero, size: size),
+                    from: .zero,
+                    operation: .copy,
+                    fraction: 1.0
+                )
+            }
+            NSGraphicsContext.restoreGraphicsState()
+            image.addRepresentation(rep)
+        }
+        if image.representations.isEmpty {
+            source.isTemplate = true
+            return source
+        }
+        image.cacheMode = .never
         image.isTemplate = true
         return image
     }
@@ -33,14 +76,12 @@ enum Application {
     }
 }
 
-// The guide has no text field or other control guaranteed to own focus.
-// Handle a plain Escape within this window even when its scroll view has focus.
+// Handle a plain Escape within the window even when no control owns focus.
 private final class AppWindow: NSWindow {
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, event.charactersIgnoringModifiers == "\u{1b}",
            event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]),
-           attachedSheet == nil, let controller = delegate as? AppController,
-           controller.session.page == .arrange || controller.session.page == .trial {
+           attachedSheet == nil, delegate is AppController {
             performClose(nil)
             return
         }
@@ -49,30 +90,32 @@ private final class AppWindow: NSWindow {
 }
 
 @MainActor
-final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
+    private static let normalAccessibilityLabel = String(localized: "status.button.normal")
+    private static let foldedAccessibilityLabel = String(localized: "status.button.folded")
+    private static let normalToolTip = String(localized: "status.tip.normal")
+    private static let foldedToolTip = String(localized: "status.tip.folded")
+
     private(set) var session = Session() {
         didSet {
-            updateItems()
-            // Supply the committed divider value to both the mark and the guide
-            // even when AppKit has just deactivated the hosting window.
-            if session.page != nil,
-               let host = settings?.window?.contentViewController as? NSHostingController<SettingsView> {
-                host.rootView = content
-                host.view.layoutSubtreeIfNeeded()
+            guard session != oldValue else { return }
+            if session.divider != oldValue.divider {
+                updateItems()
+            }
+            if let content = settings?.window?.contentViewController as? SettingsViewController {
+                content.update(session: session)
             }
         }
     }
     let preferences = Preferences()
 
-    private var content: SettingsView {
-        SettingsView(app: self, session: session, preferences: preferences)
-    }
-
     private let control = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let separator = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    private let menu = NSMenu()
+    private var contextMenu: NSMenu?
+    private var appliedFolded: Bool?
     private var settings: NSWindowController?
-    private var shortcutRefresh: AnyCancellable?
+    private var savedWindowOrigin: NSPoint?
+    private var shortcutRefresh: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if NSApp.activationPolicy() != .accessory { NSApp.setActivationPolicy(.accessory) }
@@ -83,9 +126,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         control.button?.target = self
         control.button?.action = #selector(click(_:))
         control.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        // Install the minimal application menu at launch so macOS Accessibility /
+        // System Events exposes the status bar items (menu bar 2) immediately.
+        installMainMenu()
         updateItems()
-        buildMenu()
         preferences.start { [weak self] in self?.toggle() }
+        if preferences.automaticUpdateChecksEnabled {
+            DispatchQueue.main.async { [weak self] in
+                self?.preferences.startUpdaterIfAutomaticChecksEnabled()
+            }
+        }
         let defaults = UserDefaults.standard
         if let page = session.initialPage(
             hasSeenSetup: defaults.bool(forKey: "HasSeenSetup"),
@@ -97,17 +147,26 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    private func buildMenu() {
+    private func installMainMenu() {
         // Accessory apps have no visible application menu. Supply only the local
         // key equivalents for the frontmost window, without monitoring events.
         let main = NSMenu()
         let commands = NSMenu(title: "obake")
         main.addItem(withTitle: "obake", action: nil, keyEquivalent: "").submenu = commands
+        commands.addItem(withTitle: String(localized: "menu.settings"),
+                         action: #selector(openPreferences), keyEquivalent: ",").target = self
+        commands.addItem(withTitle: String(localized: "menu.quit"),
+                         action: #selector(quit), keyEquivalent: "q").target = self
+        commands.addItem(withTitle: String(localized: "menu.close"),
+                         action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        NSApp.mainMenu = main
+    }
+
+    private func ensureContextMenu() -> NSMenu {
+        if let contextMenu { return contextMenu }
+        let menu = NSMenu()
         func add(_ title: String, _ action: Selector, _ key: String = "") {
             menu.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
-            if !key.isEmpty {
-                commands.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
-            }
         }
         add(String(localized: "menu.restore"), #selector(restore))
         menu.addItem(.separator())
@@ -115,22 +174,31 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         add(String(localized: "menu.arrange"), #selector(openGuide))
         add(String(localized: "menu.recovery"), #selector(openRecovery))
         menu.addItem(.separator())
-        if let updates = preferences.updates {
-            // Sparkle validates the item and disables it during an update.
-            menu.addItem(withTitle: String(localized: "menu.updates"),
-                         action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)),
-                         keyEquivalent: "").target = updates
+        if preferences.bundled {
+            // Defer Sparkle startup until requested; validateMenuItem disables it during an update.
+            add(String(localized: "menu.updates"), #selector(checkForUpdates(_:)))
         }
         add(String(localized: "menu.quit"), #selector(quit), "q")
-        commands.addItem(withTitle: String(localized: "menu.close"),
-                         action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        NSApp.mainMenu = main
+        contextMenu = menu
+        return menu
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(checkForUpdates(_:)) {
+            guard let updates = preferences.updatesIfLoaded else { return preferences.bundled }
+            return updates.updater.canCheckForUpdates
+        }
+        return true
+    }
+
+    @objc private func checkForUpdates(_ sender: Any?) {
+        preferences.updates?.checkForUpdates(sender)
     }
 
     @objc private func click(_ sender: NSStatusBarButton) {
         if let event = NSApp.currentEvent,
            event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
-            NSMenu.popUpContextMenu(menu, with: event, for: sender)
+            NSMenu.popUpContextMenu(ensureContextMenu(), with: event, for: sender)
             return
         }
         toggle()
@@ -138,16 +206,39 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func toggle() { session.toggle() }
 
+    /// Request only the width of the widest connected screen (capped at 5,000 pt)
+    /// so we never allocate oversized 10,000 px IOSurfaces on laptop displays.
+    private static func wideSeparatorLength() -> CGFloat {
+        let maxWidth = NSScreen.screens.reduce(CGFloat(0)) { max($0, $1.frame.width) }
+        let target = maxWidth > 0 ? ceil(maxWidth) : 1_800
+        return min(target, 5_000)
+    }
+
     private func updateItems() {
         let folded = session.divider == .wide
-        separator.length = folded ? 5_000 : NSStatusItem.variableLength
+        guard appliedFolded != folded else { return }
+        appliedFolded = folded
+
+        // Clear the divider title BEFORE expanding and restore it AFTER shrinking
+        // so AppKit's NSStatusItemReplicantShadowView never draws or blurs a giant
+        // wide glyph bitmap (avoiding vImageConvolve CPU spikes and IOSurface bloat).
+        if folded {
+            separator.button?.title = ""
+            separator.button?.isEnabled = false
+            separator.length = Self.wideSeparatorLength()
+        } else {
+            separator.length = NSStatusItem.variableLength
+            separator.button?.title = "|"
+            separator.button?.isEnabled = true
+        }
+
         control.button?.image = MenuMark.image(folded: folded)
         control.button?.setAccessibilityLabel(folded
-            ? String(localized: "status.button.folded")
-            : String(localized: "status.button.normal"))
+            ? Self.foldedAccessibilityLabel
+            : Self.normalAccessibilityLabel)
         control.button?.toolTip = folded
-            ? String(localized: "status.tip.folded")
-            : String(localized: "status.tip.normal")
+            ? Self.foldedToolTip
+            : Self.normalToolTip
     }
 
     @objc func restore() { session.restore() }
@@ -159,18 +250,39 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func beginTrial() { session.show(.trial) }
     func close() { settings?.close() }
 
-    // A status-only launch has no SwiftUI environment for openSettings.
     // All entry points share this one window, including a Finder reopen.
     private func show(_ page: Session.Page) {
         session.show(page)
-        preferences.refreshLogin()
+        if page == .settings {
+            preferences.refreshLogin()
+        }
         if settings == nil {
-            let window = AppWindow(contentViewController: NSHostingController(rootView: content))
+            let content = SettingsViewController(app: self, preferences: preferences, session: session)
+            let window = AppWindow(contentViewController: content)
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            window.minSize = NSSize(width: 540, height: 420)
+            window.setContentSize(NSSize(width: 580, height: 490))
             window.isReleasedWhenClosed = false
             window.isRestorable = false
             window.delegate = self
             window.center()
             settings = NSWindowController(window: window)
+            bindPreferences(to: content)
+        } else if let window = settings?.window {
+            if window.contentViewController == nil {
+                let content = SettingsViewController(app: self, preferences: preferences, session: session)
+                window.contentViewController = content
+                window.setContentSize(NSSize(width: 580, height: 490))
+                if let origin = savedWindowOrigin {
+                    window.setFrameOrigin(origin)
+                } else {
+                    window.center()
+                }
+                bindPreferences(to: content)
+            } else if let content = window.contentViewController as? SettingsViewController {
+                content.update(session: session)
+                bindPreferences(to: content)
+            }
         }
         guard let window = settings?.window else { return }
         switch page {
@@ -194,29 +306,57 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    // System shortcuts can change without an activation event. The controller
-    // keeps the hosting view after closing, so use actual window visibility.
+    private func bindPreferences(to content: SettingsViewController) {
+        preferences.onChange = { [weak content] in
+            content?.refreshDynamicContent()
+        }
+    }
+
+    private func stopShortcutRefresh() {
+        shortcutRefresh?.invalidate()
+        shortcutRefresh = nil
+    }
+
+    // System shortcuts can change without an activation event. Only poll while
+    // the Settings window is actually visible and unoccluded.
     private func updateShortcutRefresh() {
         guard session.page == .settings, let window = settings?.window,
+              window.isVisible, !window.isMiniaturized,
               window.occlusionState.contains(.visible) else {
-            shortcutRefresh = nil
+            stopShortcutRefresh()
             return
         }
         guard shortcutRefresh == nil else { return }
         preferences.updateSystemShortcuts(HotKeys.systemShortcuts())
-        shortcutRefresh = Timer.publish(every: 2, tolerance: 0.25, on: .main, in: .common)
-            .autoconnect()
-            .sink { [weak self] _ in
+        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
                 self?.preferences.updateSystemShortcuts(HotKeys.systemShortcuts())
             }
+        }
+        timer.tolerance = 0.5
+        RunLoop.main.add(timer, forMode: .common)
+        shortcutRefresh = timer
     }
 
     func windowDidChangeOcclusionState(_ notification: Notification) { updateShortcutRefresh() }
     func windowWillClose(_ notification: Notification) {
-        shortcutRefresh = nil
+        stopShortcutRefresh()
+        preferences.onChange = nil
+        if let window = settings?.window {
+            savedWindowOrigin = window.frame.origin
+            // Release all settings views after AppKit finishes closing while
+            // keeping the AppWindow instance for single-window reopens.
+            DispatchQueue.main.async { [weak self, weak window] in
+                guard let self, let window, !window.isVisible, self.session.page == nil else { return }
+                window.contentViewController = nil
+            }
+        }
         session.close()
     }
-    func windowDidMiniaturize(_ notification: Notification) { session.interruptTrial() }
+    func windowDidMiniaturize(_ notification: Notification) {
+        stopShortcutRefresh()
+        session.interruptTrial()
+    }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         openPreferences()
@@ -224,13 +364,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        preferences.refreshLogin()
-        if shortcutRefresh != nil { preferences.updateSystemShortcuts(HotKeys.systemShortcuts()) }
+        if session.page == .settings {
+            preferences.refreshLogin()
+            if shortcutRefresh != nil {
+                preferences.updateSystemShortcuts(HotKeys.systemShortcuts())
+            }
+        }
     }
     func applicationDidResignActive(_ notification: Notification) { session.interruptTrial() }
     func applicationDidChangeScreenParameters(_ notification: Notification) { restore() }
 
     func applicationWillTerminate(_ notification: Notification) {
+        stopShortcutRefresh()
+        preferences.onChange = nil
         restore()
         preferences.stop()
     }

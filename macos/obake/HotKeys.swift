@@ -2,6 +2,35 @@ import Carbon.HIToolbox
 import Foundation
 import MenuBarCore
 
+extension Shortcut.Modifiers {
+    var carbonModifiers: UInt32 {
+        let control = UInt32(controlKey), option = UInt32(optionKey)
+        let command = UInt32(cmdKey), shift = UInt32(shiftKey)
+        switch self {
+        case .controlOptionCommand: return control | option | command
+        case .controlCommand: return control | command
+        case .optionCommand: return option | command
+        case .shiftCommand: return shift | command
+        case .controlShift: return control | shift
+        case .controlOption: return control | option
+        }
+    }
+
+    init?(carbonModifiers flags: UInt32) {
+        let control = UInt32(controlKey), option = UInt32(optionKey)
+        let command = UInt32(cmdKey), shift = UInt32(shiftKey)
+        switch flags {
+        case control | option | command: self = .controlOptionCommand
+        case control | command: self = .controlCommand
+        case option | command: self = .optionCommand
+        case shift | command: self = .shiftCommand
+        case control | shift: self = .controlShift
+        case control | option: self = .controlOption
+        default: return nil
+        }
+    }
+}
+
 extension Shortcut {
     // Register physical ANSI keys, as in the original global-hotkey bindings.
     private static let codes = [
@@ -12,33 +41,32 @@ extension Shortcut {
         kVK_ANSI_Y, kVK_ANSI_Z
     ]
 
-    var keyCode: UInt32 { UInt32(Self.codes[Self.letters.firstIndex(of: letter)!]) }
-
-    var carbonModifiers: UInt32 {
-        let control = UInt32(controlKey), option = UInt32(optionKey)
-        let command = UInt32(cmdKey), shift = UInt32(shiftKey)
-        switch modifiers {
-        case .controlOptionCommand: return control | option | command
-        case .controlCommand: return control | command
-        case .optionCommand: return option | command
-        case .shiftCommand: return shift | command
-        case .controlShift: return control | shift
-        case .controlOption: return control | option
+    // O(1) reverse map from ANSI key code to letter index (0..<26, or -1 if unmapped).
+    private static let codeToLetterIndex: [Int8] = {
+        let maxCode = codes.max() ?? 0
+        var table = [Int8](repeating: -1, count: maxCode + 1)
+        for (index, code) in codes.enumerated() where code >= 0 {
+            table[code] = Int8(index)
         }
+        return table
+    }()
+
+    static func letterIndex(forKeyCode code: Int) -> Int? {
+        guard code >= 0, code < codeToLetterIndex.count else { return nil }
+        let index = Int(codeToLetterIndex[code])
+        return index >= 0 ? index : nil
     }
+
+    var keyCode: UInt32 { UInt32(Self.codes[letterIndex]) }
+    var carbonModifiers: UInt32 { modifiers.carbonModifiers }
 
     init?(symbolicHotKey entry: [String: Any]) {
         guard entry[kHISymbolicHotKeyEnabled] as? Bool == true,
               let code = entry[kHISymbolicHotKeyCode] as? Int,
-              let index = Self.codes.firstIndex(of: code),
-              let flags = entry[kHISymbolicHotKeyModifiers] as? UInt32 else { return nil }
-        for modifiers in Modifiers.allCases {
-            if let key = Shortcut(modifiers, Self.letters[index]), key.carbonModifiers == flags {
-                self = key
-                return
-            }
-        }
-        return nil
+              let index = Self.letterIndex(forKeyCode: code),
+              let flags = entry[kHISymbolicHotKeyModifiers] as? UInt32,
+              let modifiers = Modifiers(carbonModifiers: flags) else { return nil }
+        self.init(modifiers, letterIndex: index)
     }
 }
 
@@ -64,6 +92,10 @@ private func handleHotKey(
 
 @MainActor
 final class HotKeys {
+    private static let enabledKey = kHISymbolicHotKeyEnabled as CFString
+    private static let codeKey = kHISymbolicHotKeyCode as CFString
+    private static let modifiersKey = kHISymbolicHotKeyModifiers as CFString
+
     private var bindings = Shortcuts()
     private var handler: EventHandlerRef?
     private var registration: EventHotKeyRef?
@@ -76,20 +108,73 @@ final class HotKeys {
         var alreadyRegistered: Bool { status == OSStatus(eventHotKeyExistsErr) }
     }
 
+    /// Parse Carbon's symbolic hot key array directly via CoreFoundation to avoid
+    /// bridging hundreds of dictionaries and strings into Swift on every refresh.
+    static func parseSymbolicHotKeys(_ array: CFArray) -> Set<Shortcut> {
+        let count = CFArrayGetCount(array)
+        var shortcuts = Set<Shortcut>()
+        let dictTypeID = CFDictionaryGetTypeID()
+        let boolTypeID = CFBooleanGetTypeID()
+        let numberTypeID = CFNumberGetTypeID()
+        let enabledKeyPtr = Unmanaged.passUnretained(enabledKey).toOpaque()
+        let codeKeyPtr = Unmanaged.passUnretained(codeKey).toOpaque()
+        let modifiersKeyPtr = Unmanaged.passUnretained(modifiersKey).toOpaque()
+
+        for i in 0..<count {
+            guard let rawEntry = CFArrayGetValueAtIndex(array, i) else { continue }
+            let entryRef = Unmanaged<AnyObject>.fromOpaque(rawEntry).takeUnretainedValue()
+            guard CFGetTypeID(entryRef) == dictTypeID else { continue }
+            let dict = unsafeBitCast(entryRef, to: CFDictionary.self)
+
+            guard let enabledPtr = CFDictionaryGetValue(dict, enabledKeyPtr) else { continue }
+            let enabledRef = Unmanaged<AnyObject>.fromOpaque(enabledPtr).takeUnretainedValue()
+            let enabledType = CFGetTypeID(enabledRef)
+            if enabledType == boolTypeID {
+                guard CFBooleanGetValue(unsafeBitCast(enabledRef, to: CFBoolean.self)) else { continue }
+            } else if enabledType == numberTypeID {
+                var value: Int64 = 0
+                guard CFNumberGetValue(unsafeBitCast(enabledRef, to: CFNumber.self), .sInt64Type, &value),
+                      value != 0 else { continue }
+            } else {
+                continue
+            }
+
+            guard let codePtr = CFDictionaryGetValue(dict, codeKeyPtr) else { continue }
+            let codeRef = Unmanaged<AnyObject>.fromOpaque(codePtr).takeUnretainedValue()
+            guard CFGetTypeID(codeRef) == numberTypeID else { continue }
+            var rawCode: Int64 = 0
+            guard CFNumberGetValue(unsafeBitCast(codeRef, to: CFNumber.self), .sInt64Type, &rawCode),
+                  let code = Int(exactly: rawCode),
+                  let letterIndex = Shortcut.letterIndex(forKeyCode: code) else { continue }
+
+            guard let modifiersPtr = CFDictionaryGetValue(dict, modifiersKeyPtr) else { continue }
+            let modifiersRef = Unmanaged<AnyObject>.fromOpaque(modifiersPtr).takeUnretainedValue()
+            guard CFGetTypeID(modifiersRef) == numberTypeID else { continue }
+            var rawFlags: Int64 = 0
+            guard CFNumberGetValue(unsafeBitCast(modifiersRef, to: CFNumber.self), .sInt64Type, &rawFlags),
+                  let flags = UInt32(exactly: rawFlags),
+                  let modifiers = Shortcut.Modifiers(carbonModifiers: flags),
+                  let shortcut = Shortcut(modifiers, letterIndex: letterIndex) else { continue }
+            shortcuts.insert(shortcut)
+        }
+        return shortcuts
+    }
+
     /// Carbon returns system shortcuts only. nil means the lookup itself failed.
     static func systemShortcuts() -> Set<Shortcut>? {
         var result: Unmanaged<CFArray>?
         guard CopySymbolicHotKeys(&result) == noErr,
-              let entries = result?.takeRetainedValue() as? [[String: Any]] else { return nil }
-        return Set(entries.compactMap(Shortcut.init(symbolicHotKey:)))
+              let array = result?.takeRetainedValue() else { return nil }
+        return parseSymbolicHotKeys(array)
     }
 
     func apply(_ selection: Shortcut) throws {
         guard selection != active else { return }
         if handler == nil {
-            var types = [kEventHotKeyPressed, kEventHotKeyReleased].map {
-                EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0))
-            }
+            var types = [
+                EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
+                EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))
+            ]
             let status = InstallEventHandler(
                 GetApplicationEventTarget(), handleHotKey, 2, &types,
                 Unmanaged.passUnretained(self).toOpaque(), &handler

@@ -1,4 +1,3 @@
-import Combine
 import Foundation
 import MenuBarCore
 import ServiceManagement
@@ -18,26 +17,85 @@ protocol LoginService {
 extension SMAppService: LoginService {}
 
 @MainActor
-final class Preferences: ObservableObject {
+final class Preferences {
     private static let key = "ToggleShortcut"
+    private static let automaticChecksKey = "SUEnableAutomaticChecks"
+
+    private static let timeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .none
+        formatter.timeStyle = .medium
+        return formatter
+    }()
+
     private let keys = HotKeys()
-    @Published var modifiers: Shortcut.Modifiers
-    @Published var letter: Character
-    @Published private(set) var active: Shortcut?
-    @Published private var registrationFailure: (shortcut: Shortcut, message: String)?
-    @Published private(set) var systemShortcuts: Set<Shortcut>?
-    @Published private(set) var lastShortcutPress: Date?
+    var onChange: (() -> Void)?
+
+    var modifiers: Shortcut.Modifiers {
+        didSet { if modifiers != oldValue { notifyChange() } }
+    }
+    var letter: Character {
+        didSet { if letter != oldValue { notifyChange() } }
+    }
+    private(set) var active: Shortcut? {
+        didSet { if active != oldValue { notifyChange() } }
+    }
+    private var registrationFailure: (shortcut: Shortcut, message: String)? {
+        didSet { notifyChange() }
+    }
+    private(set) var systemShortcuts: Set<Shortcut>? {
+        didSet { if systemShortcuts != oldValue { notifyChange() } }
+    }
+    private(set) var lastShortcutPress: Date? {
+        didSet { if lastShortcutPress != oldValue { notifyChange() } }
+    }
     private var rejected = Set<Shortcut>()
     private let loginService: (any LoginService)?
-    @Published private(set) var login: SMAppService.Status?
-    @Published private(set) var loginError: String?
+    private(set) var login: SMAppService.Status? {
+        didSet { if login != oldValue { notifyChange() } }
+    }
+    private(set) var loginError: String? {
+        didSet { if loginError != oldValue { notifyChange() } }
+    }
+
+    // Defer Sparkle controller creation until the user clicks Check for Updates
+    // or enables automatic checks, keeping launch and idle overhead at zero.
+    private var _updates: SPUStandardUpdaterController?
+    let bundled: Bool
+
+    var updatesIfLoaded: SPUStandardUpdaterController? { _updates }
 
     // A bare SwiftPM executable has no feed, public key or app bundle to update.
-    private(set) lazy var updates: SPUStandardUpdaterController? = bundled
-        ? SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
-        : nil
+    var updates: SPUStandardUpdaterController? {
+        guard bundled else { return nil }
+        if _updates == nil {
+            _updates = SPUStandardUpdaterController(
+                startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil
+            )
+        }
+        return _updates
+    }
 
-    let bundled: Bool
+    var automaticUpdateChecksEnabled: Bool {
+        get {
+            guard bundled else { return false }
+            if let updater = _updates?.updater {
+                return updater.automaticallyChecksForUpdates
+            }
+            return UserDefaults.standard.bool(forKey: Self.automaticChecksKey)
+        }
+        set {
+            guard bundled else { return }
+            if newValue {
+                updates?.updater.automaticallyChecksForUpdates = true
+            } else if let updater = _updates?.updater {
+                updater.automaticallyChecksForUpdates = false
+            } else {
+                UserDefaults.standard.set(false, forKey: Self.automaticChecksKey)
+            }
+            notifyChange()
+        }
+    }
 
     var selection: Shortcut? { Shortcut(modifiers, letter) }
     var canApply: Bool { selection != nil && selection != active }
@@ -53,7 +111,12 @@ final class Preferences: ObservableObject {
         return selection
     }
     var suggestion: Shortcut? {
-        selection?.alternative(active: active, excluding: rejected.union(systemShortcuts ?? []))
+        selection?.alternative(active: active, excluding: rejected, and: systemShortcuts)
+    }
+
+    var formattedLastShortcutPress: String? {
+        guard let lastShortcutPress else { return nil }
+        return Self.timeFormatter.string(from: lastShortcutPress)
     }
 
     init(loginService: (any LoginService)? = nil) {
@@ -67,12 +130,21 @@ final class Preferences: ObservableObject {
         letter = shortcut.letter
     }
 
+    private func notifyChange() {
+        onChange?()
+    }
+
     func start(toggle: @escaping () -> Void) {
         keys.toggle = { [weak self] in
             self?.lastShortcutPress = Date()
             toggle()
         }
-        apply()
+        apply(refreshSystemShortcuts: false)
+    }
+
+    func startUpdaterIfAutomaticChecksEnabled() {
+        guard automaticUpdateChecksEnabled else { return }
+        _ = updates
     }
 
     func stop() { keys.stop() }
@@ -82,15 +154,28 @@ final class Preferences: ObservableObject {
     }
 
     func select(_ shortcut: Shortcut) {
+        let changed = modifiers != shortcut.modifiers || letter != shortcut.letter
+        guard changed else { return }
+        // Avoid firing onChange twice when both pickers change together.
+        let handler = onChange
+        onChange = nil
         modifiers = shortcut.modifiers
         letter = shortcut.letter
+        onChange = handler
+        notifyChange()
     }
 
     func resetSelection() { select(Shortcut()) }
 
     func apply() {
+        apply(refreshSystemShortcuts: true)
+    }
+
+    private func apply(refreshSystemShortcuts: Bool) {
         guard canApply, let selection else { return }
-        updateSystemShortcuts(HotKeys.systemShortcuts())
+        if refreshSystemShortcuts {
+            updateSystemShortcuts(HotKeys.systemShortcuts())
+        }
         do {
             try keys.apply(selection)
             active = keys.active
@@ -121,13 +206,14 @@ final class Preferences: ObservableObject {
         // The main app can have no login item yet. Both the switch and its
         // action must treat that state as off and allow a first registration.
         let status = loginService?.status
-        login = status == .notFound ? .notRegistered : status
+        let normalized = status == .notFound ? .notRegistered : status
+        if login != normalized { login = normalized }
     }
 
     func setLogin(_ enabled: Bool) {
         guard let loginService else { return }
         refreshLogin()
-        loginError = nil
+        if loginError != nil { loginError = nil }
         defer { refreshLogin() }
         do {
             switch (login, enabled) {

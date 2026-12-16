@@ -10,7 +10,13 @@ test -x "$app/Contents/Frameworks/Sparkle.framework/Sparkle"
 # Xcode Debug links dependencies into a dylib behind a launcher stub.
 linked="$app/Contents/MacOS/obake"
 if [[ -f $linked.debug.dylib ]]; then linked="$linked.debug.dylib"; fi
+echo "Linked libraries ($linked):"
+otool -L "$linked"
 otool -L "$linked" | grep -F '@rpath/Sparkle.framework/'
+if otool -L "$linked" | grep -E 'SwiftUI|Combine|Observation|RealityKit|Metal\.framework|CoreImage\.framework'; then
+    echo "Unexpected heavy framework linked into obake" >&2
+    exit 1
+fi
 otool -l "$linked" | grep -F 'path @executable_path/../Frameworks '
 test "$(plutil -extract SURequireSignedFeed raw "$plist")" = true
 test "$(plutil -extract SURequireFeedBundleIdentifier raw "$plist")" = true

@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 swift build -c release --arch arm64 --product obake \
+    -Xlinker -dead_strip \
     -Xlinker -rpath -Xlinker @executable_path/../Frameworks
 bin="$(swift build -c release --arch arm64 --show-bin-path)"
 
@@ -17,6 +18,7 @@ assets="$source_dir/Assets.xcassets"
 iconset="$work/AppIcon.iconset"
 mkdir -p "$app/Contents/MacOS" "$resources" "$iconset"
 install -m 755 "$bin/obake" "$app/Contents/MacOS/obake"
+strip -x "$app/Contents/MacOS/obake"
 
 # SwiftPM links the binary target but does not assemble an application.
 sparkle=.build/artifacts/sparkle/Sparkle

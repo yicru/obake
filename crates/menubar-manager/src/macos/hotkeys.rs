@@ -10,10 +10,13 @@ use super::Controller;
 pub(super) struct Hotkeys {
     manager: Option<GlobalHotKeyManager>,
     bindings: Shortcuts,
+    active_hotkey: Option<HotKey>,
 }
 
 fn parse(key: Shortcut) -> Result<HotKey, String> {
-    key.value().parse().map_err(|_| "未対応のキーです".into())
+    key.value_str()
+        .parse()
+        .map_err(|_| "未対応のキーです".into())
 }
 
 pub(super) fn preference() -> Shortcut {
@@ -28,6 +31,10 @@ impl Hotkeys {
         self.bindings.active()
     }
 
+    pub(super) fn active_id(&self) -> Option<u32> {
+        self.active_hotkey.map(|key| key.id())
+    }
+
     pub(super) fn apply(&mut self, next: Shortcut) -> Result<(), String> {
         let manager = match &mut self.manager {
             Some(manager) => manager,
@@ -36,24 +43,41 @@ impl Hotkeys {
                     .map_err(|e| format!("キー登録の初期化に失敗しました（{e}）"))?,
             ),
         };
+        let mut registered_hotkey = None;
         let previous = self.bindings.change(next, |key| {
-            manager.register(parse(key)?).map_err(|e| match e {
+            let parsed = parse(key)?;
+            manager.register(parsed).map_err(|e| match e {
                 Error::AlreadyRegistered(_) => {
-                    format!("{} は使用中です。別のキーを選んでください。", key.label())
+                    format!(
+                        "{} は使用中です。別のキーを選んでください。",
+                        key.label_str()
+                    )
                 }
                 other => format!("登録できませんでした（{other}）"),
-            })
+            })?;
+            registered_hotkey = Some(parsed);
+            Ok(())
         })?;
+
+        let previous_hotkey = if let Some(hotkey) = registered_hotkey {
+            self.active_hotkey.replace(hotkey)
+        } else {
+            None
+        };
 
         // SAFETY: NSString は UserDefaults が受け付けるプロパティリスト型。
         unsafe {
             NSUserDefaults::standardUserDefaults().setObject_forKey(
-                Some(&NSString::from_str(&next.value())),
+                Some(&NSString::from_str(next.value_str())),
                 ns_string!("ToggleShortcut"),
             );
         }
         if let Some(key) = previous {
-            manager.unregister(parse(key)?).map_err(|_| {
+            let old = match previous_hotkey {
+                Some(hotkey) => hotkey,
+                None => parse(key)?,
+            };
+            manager.unregister(old).map_err(|_| {
                 "以前のキーを解放できません。アプリを再起動してください。".to_string()
             })?;
         }
@@ -74,11 +98,10 @@ pub(super) fn install_handler() {
             return;
         };
         let object: &AnyObject = (*delegate).as_ref();
-        if let Some(controller) = object.downcast_ref::<Controller>() {
-            let active = controller.active_shortcut().and_then(|key| parse(key).ok());
-            if active.is_some_and(|key| key.id() == event.id) {
-                controller.toggle();
-            }
+        if let Some(controller) = object.downcast_ref::<Controller>()
+            && controller.active_hotkey_id() == Some(event.id)
+        {
+            controller.toggle();
         }
     }));
 }
