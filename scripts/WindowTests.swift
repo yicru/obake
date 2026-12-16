@@ -106,6 +106,15 @@ enum WindowTests {
             fail("The panel did not discover the folded replica")
         }
         print("Matched the status fixture before and after folding")
+        // Frame coordinates are global, while the two help actions live in panel coordinates.
+        let help = ExpansionPanel(options: controller.preferences.expansion, items: [],
+                                  visible: CGRect(x: 0, y: 0, width: 1400, height: 900),
+                                  anchor: CGPoint(x: 1300, y: 850), accessibility: false)
+        guard let surface = help.contentView else { fail("Missing permission footer") }
+        let actions = surface.subviews.compactMap { $0 as? NSButton }
+        guard actions.count == 2, actions.allSatisfy({ surface.bounds.contains($0.frame) && !$0.isHidden })
+        else { fail("The Settings and Show All actions must fit inside the panel") }
+        help.close()
         guard controller.preferences.expansion.layout == .bar, content.layoutDetails?.isHidden == false,
               controller.session.divider == .wide else { fail("Floating bar did not fold") }
         controller.toggle()

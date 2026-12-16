@@ -111,10 +111,10 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
             label.frame = NSRect(x: 8, y: 36, width: width, height: 33)
             surface.addSubview(label)
             let settingsButton = NSButton(title: String(localized: "menu.settings"), target: self, action: #selector(settings))
-            settingsButton.frame = NSRect(x: frame.midX - 119, y: 6, width: 116, height: 28)
+            settingsButton.frame = NSRect(x: surface.bounds.midX - 119, y: 6, width: 116, height: 28)
             surface.addSubview(settingsButton)
             let restore = NSButton(title: String(localized: "menu.restore"), target: self, action: #selector(showAll))
-            restore.frame = NSRect(x: frame.midX + 3, y: 6, width: 116, height: 28)
+            restore.frame = NSRect(x: surface.bounds.midX + 3, y: 6, width: 116, height: 28)
             surface.addSubview(restore)
         }
 
