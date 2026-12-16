@@ -61,6 +61,18 @@ struct MenuBarCoreTests {
         #expect(selection.matches == [0] && selection.selected == 0)
     }
 
+    @Test func filteredListKeepsItsTopEdgeAndReservesOneRowForNoResults() {
+        let visible = CGRect(x: -1440, y: 0, width: 1440, height: 900)
+        let anchor = CGPoint(x: -180, y: 870)
+        for (count, height) in [(17, 370), (10, 370), (3, 146), (1, 82), (0, 82)] {
+            let size = PanelPlacement.listSize(matches: count, showFilter: true)
+            let frame = PanelPlacement.frame(size: size, visible: visible, anchor: anchor)
+            #expect(frame.height == CGFloat(height))
+            #expect(frame.maxY == anchor.y && frame.maxX == anchor.x)
+        }
+        #expect(PanelPlacement.listSize(matches: 1, showFilter: false).height == 48)
+    }
+
     @Test func panelStaysInsideTheChosenScreenAndBelowTheMenuBar() {
         let visible = CGRect(x: -1200, y: 50, width: 1200, height: 800)
         let size = CGSize(width: 220, height: 120)

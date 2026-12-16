@@ -40,6 +40,8 @@ private final class RowsView: NSView {
 @MainActor
 final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
     private let options: ExpansionPreferences
+    private let availableFrame: CGRect
+    private let menuAnchor: CGPoint
     private var items: [PanelItem]
     private var discovery: Task<Void, Never>?
     private var pendingChoice: Int?
@@ -59,20 +61,29 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
 
     override var canBecomeKey: Bool { true }
 
-    init(options: ExpansionPreferences, items: [PanelItem], visible: CGRect, anchor: CGPoint,
+    init(options: ExpansionPreferences, windows: [StatusWindow], visible: CGRect, anchor: CGPoint,
          accessibility: Bool) {
+        // Window Server can identify every item as Control Center. Without
+        // Accessibility there is no trustworthy list to display or capture.
+        let items = accessibility ? windows.enumerated().map {
+            PanelItem(window: $0.element, position: $0.offset + 1)
+        } : []
+        availableFrame = visible
+        menuAnchor = anchor
         self.options = options
         self.items = items
         selection = ItemSelection(items.map(\.name))
         let list = options.layout == .list
         let filter = list && options.showFilter && !items.isEmpty
-        let help = !accessibility || items.isEmpty
-        let header: CGFloat = filter ? 34 : 0
-        let footer: CGFloat = help ? 62 : 0
-        let count = CGFloat(items.count)
-        let height = list ? min(10, count) * 32 : count == 0 ? 0 : 38
-        let size = CGSize(width: list ? 276 : max(help ? 312 : 0, 16 + count * 38),
-                          height: 16 + header + height + footer)
+        let help = items.isEmpty
+        let size: CGSize
+        if help {
+            size = CGSize(width: 344, height: 78)
+        } else if list {
+            size = PanelPlacement.listSize(matches: items.count, showFilter: filter)
+        } else {
+            size = CGSize(width: 16 + CGFloat(items.count) * 38, height: 54)
+        }
         let frame = PanelPlacement.frame(size: size, visible: visible, anchor: anchor)
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
@@ -95,9 +106,11 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
 
         let width = frame.width - 16
         if filter {
-            let field = NSSearchField(frame: NSRect(x: 8, y: frame.height - 34, width: width, height: 26))
+            let field = NSSearchField(frame: NSRect(x: 8, y: frame.height - PanelPlacement.filterHeight,
+                                                     width: width, height: 26))
             field.placeholderString = String(localized: "panel.filter")
             field.setAccessibilityLabel(field.placeholderString)
+            field.autoresizingMask = [.minYMargin]
             field.delegate = self
             surface.addSubview(field)
             search = field
@@ -105,26 +118,29 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
 
         if help {
             let label = NSTextField(wrappingLabelWithString: String(localized:
-                accessibility ? "panel.empty" : "panel.needsAccess"))
+                accessibility ? "panel.empty" : "layout.axMissing"))
             label.font = .systemFont(ofSize: 12)
             label.alignment = .center
             label.frame = NSRect(x: 8, y: 36, width: width, height: 33)
             surface.addSubview(label)
-            let settingsButton = NSButton(title: String(localized: "menu.settings"), target: self, action: #selector(settings))
-            settingsButton.frame = NSRect(x: surface.bounds.midX - 119, y: 6, width: 116, height: 28)
+            let title = String(localized: accessibility ? "menu.settings" : "login.systemSettings")
+            let settingsButton = NSButton(title: title, target: self, action: #selector(settings))
+            let settingsWidth: CGFloat = accessibility ? 116 : 188
+            let left = (surface.bounds.width - settingsWidth - 122) / 2
+            settingsButton.frame = NSRect(x: left, y: 6, width: settingsWidth, height: 28)
             surface.addSubview(settingsButton)
             let restore = NSButton(title: String(localized: "menu.restore"), target: self, action: #selector(showAll))
-            restore.frame = NSRect(x: surface.bounds.midX + 3, y: 6, width: 116, height: 28)
+            restore.frame = NSRect(x: settingsButton.frame.maxX + 6, y: 6, width: 116, height: 28)
             surface.addSubview(restore)
         }
 
         guard !items.isEmpty else { return }
-        scroll.frame = NSRect(x: 8, y: 8 + footer, width: width,
-                              height: max(0, frame.height - 16 - header - footer))
+        let header = filter ? PanelPlacement.filterHeight : 0
+        scroll.frame = NSRect(x: 8, y: 8, width: width, height: max(0, frame.height - 16 - header))
+        scroll.autoresizingMask = [.height]
         scroll.drawsBackground = false
         scroll.scrollerStyle = .overlay
-        scroll.hasVerticalScroller = list && height < count * 32
-        scroll.hasHorizontalScroller = !list && width < count * 38
+        scroll.hasHorizontalScroller = !list && width < CGFloat(items.count) * 38
         scroll.autohidesScrollers = true
         scroll.documentView = rows
         surface.addSubview(scroll)
@@ -151,6 +167,7 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
 
     func present() {
         makeKeyAndOrderFront(nil)
+        guard !items.isEmpty else { return }
         if let search { makeFirstResponder(search) }
         let targets = items.map(\.window)
         resolveOwners(targets)
@@ -184,7 +201,7 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
                 var window = items[index].window
                 guard let pid = owners[window.id] else { continue }
                 window.sourcePID = pid
-                items[index] = PanelItem(window: window)
+                items[index] = PanelItem(window: window, position: index + 1)
                 configure(buttons[index], for: items[index])
             }
             selection.updateNames(items.map(\.name), query: search?.stringValue ?? "")
@@ -204,9 +221,18 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
     private func layoutRows() {
         let list = options.layout == .list
         let count = CGFloat(selection.matches.count)
+        let rowHeight = PanelPlacement.rowHeight
+        if list {
+            // Keep the field editor and its marked text alive while the panel
+            // grows or shrinks below the same menu-bar anchor.
+            let size = PanelPlacement.listSize(matches: selection.matches.count, showFilter: options.showFilter)
+            let target = PanelPlacement.frame(size: size, visible: availableFrame, anchor: menuAnchor)
+            if target != frame { setFrame(target, display: true) }
+            scroll.hasVerticalScroller = count * rowHeight > scroll.frame.height
+        }
         let width = scroll.contentSize.width
         rows.frame.size = NSSize(width: list ? width : max(width, count * 38),
-                                 height: list ? max(32, count * 32) : 38)
+                                 height: list ? max(rowHeight, count * rowHeight) : 38)
         empty.frame = NSRect(x: 0, y: 7, width: width, height: 20)
         empty.isHidden = count > 0
         for button in buttons { button.isHidden = true }
@@ -214,7 +240,7 @@ final class ExpansionPanel: NSPanel, NSSearchFieldDelegate {
             let button = buttons[index]
             button.isHidden = false
             button.frame = list
-                ? NSRect(x: 6, y: CGFloat(row) * 32, width: width - 12, height: 32)
+                ? NSRect(x: 6, y: CGFloat(row) * rowHeight, width: width - 12, height: rowHeight)
                 : NSRect(x: CGFloat(row) * 38, y: 0, width: 38, height: 38)
         }
         if list { highlightSelection() }

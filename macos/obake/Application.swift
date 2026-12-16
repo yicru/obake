@@ -240,8 +240,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         let button = control.button?.window
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) })
                 ?? button?.screen ?? NSScreen.main else { return }
-        let snapshot = StatusWindow.read()
-        let windows = hiddenWindows(on: screen, snapshot: snapshot)
+        let accessibility = PanelPermission.accessibility.granted
+        let snapshot = accessibility ? StatusWindow.read() : nil
+        let windows = snapshot.map { hiddenWindows(on: screen, snapshot: $0) } ?? []
         foldForPanel(snapshot: snapshot)
         let bounds = screen.frame
         let bar = max(NSStatusBar.system.thickness, screen.safeAreaInsets.top)
@@ -249,12 +250,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         let offset = button.flatMap { window in window.screen.map { $0.frame.maxX - window.frame.maxX } }
         let x = NSApp.currentEvent?.type == .leftMouseUp ? mouse.x : bounds.maxX - (offset ?? 8)
         let anchor = CGPoint(x: x, y: bounds.maxY - bar - 6)
-        let view = ExpansionPanel(options: preferences.expansion, items: windows.map(PanelItem.init),
+        let view = ExpansionPanel(options: preferences.expansion, windows: windows,
                                   visible: screen.visibleFrame.insetBy(dx: 6, dy: 6), anchor: anchor,
-                                  accessibility: PanelPermission.accessibility.granted)
+                                  accessibility: accessibility)
         panel = view
         view.onClose = { [weak self] in self?.panel = nil }
-        view.onSettings = { [weak self] in self?.openPreferences() }
+        view.onSettings = { [weak self] in
+            if accessibility {
+                self?.openPreferences()
+            } else {
+                self?.panel?.close()
+                PanelPermission.accessibility.openSettings()
+            }
+        }
         view.onRestore = { [weak self] in self?.restore() }
         let display = quartzRect(bounds)
         view.onChoose = { [weak self] in self?.activate($0, on: display) }

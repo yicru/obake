@@ -42,6 +42,7 @@ final class SettingsViewController: NSViewController {
     private var layoutCards = [LayoutCard]()
     private var layoutOptions = [NSButton]()
     private(set) var layoutDetails: NSStackView?
+    private var restoreHint: NSTextField?
     private var displayedLayout: ExpansionLayout?
     private var permissionRows = [PanelPermission: (NSTextField, NSButton)]()
     private var settingsStatusBadge: StatusBadgeView?
@@ -151,6 +152,7 @@ final class SettingsViewController: NSViewController {
         layoutOptions = []
         layoutDetails = nil
         displayedLayout = nil
+        restoreHint = nil
         permissionRows = [:]
         settingsStatusBadge = nil
         shortcutActiveLabel = nil
@@ -574,6 +576,7 @@ final class SettingsViewController: NSViewController {
             action: #selector(AppController.restore)
         )
         let restoreHint = NSTextField(labelWithString: String(localized: "settings.restoreHint"))
+        self.restoreHint = restoreHint
         restoreHint.font = .systemFont(ofSize: NSFont.smallSystemFontSize + 1)
         restoreHint.textColor = .secondaryLabelColor
         let quitBtn = NSButton(
@@ -636,6 +639,7 @@ final class SettingsViewController: NSViewController {
             button.needsDisplay = true
         }
         layoutDetails?.isHidden = options.layout == .inline
+        restoreHint?.isHidden = options.layout != .inline
         for box in layoutOptions {
             switch box.tag {
             case 0: box.state = options.closeOnBlur ? .on : .off
@@ -655,12 +659,16 @@ final class SettingsViewController: NSViewController {
 
     func refreshPermissions() {
         guard preferences.expansion.layout != .inline else { return }
+        let access = PanelPermission.accessibility.granted
         for (permission, (label, button)) in permissionRows {
-            let granted = permission.granted
+            let granted = permission == .accessibility ? access : permission.granted
             let key: String.LocalizationValue
             switch permission {
             case .accessibility: key = granted ? "layout.axGranted" : "layout.axMissing"
-            case .recording: key = granted ? "layout.captureGranted" : "layout.captureMissing"
+            case .recording where !access:
+                key = granted ? "layout.captureWaiting" : "layout.captureOptional"
+            case .recording:
+                key = granted ? "layout.captureGranted" : "layout.captureMissing"
             }
             label.stringValue = String(localized: key)
             button.isHidden = granted

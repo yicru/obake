@@ -215,11 +215,20 @@ struct PanelItem {
     let name: String
     let icon: NSImage
 
-    @MainActor init(window: StatusWindow) {
+    @MainActor init(window: StatusWindow, position: Int) {
         self.window = window
         let app = NSRunningApplication(processIdentifier: window.sourcePID ?? window.pid)
-        name = app?.localizedName ?? app?.bundleIdentifier ?? String(localized: "panel.unknown")
-        let fallback = app?.icon ?? NSImage(systemSymbolName: "app", accessibilityDescription: name)
+        let unresolved = window.sourcePID == nil && app?.bundleIdentifier?.lowercased() == "com.apple.controlcenter"
+        let image: NSImage?
+        if !unresolved, let owner = app?.localizedName ?? app?.bundleIdentifier {
+            name = owner
+            image = app?.icon
+        } else {
+            // Keep unidentified items distinct while AX resolves and if it fails.
+            name = formatted("panel.unknown", position)
+            image = NSImage(systemSymbolName: "\(position).circle", accessibilityDescription: name)
+        }
+        let fallback = image ?? NSImage(systemSymbolName: "app", accessibilityDescription: name)
         icon = fallback?.copy() as? NSImage ?? NSApp.applicationIconImage
         icon.size = NSSize(width: 18, height: 18)
     }
