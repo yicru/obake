@@ -64,13 +64,13 @@ struct MenuBarCoreTests {
     @Test func filteredListKeepsItsTopEdgeAndReservesOneRowForNoResults() {
         let visible = CGRect(x: -1440, y: 0, width: 1440, height: 900)
         let anchor = CGPoint(x: -180, y: 870)
-        for (count, height) in [(17, 370), (10, 370), (3, 146), (1, 82), (0, 82)] {
+        for (count, height) in [(17, 346), (10, 346), (3, 136), (1, 76), (0, 76)] {
             let size = PanelPlacement.listSize(matches: count, showFilter: true)
             let frame = PanelPlacement.frame(size: size, visible: visible, anchor: anchor)
             #expect(frame.height == CGFloat(height))
             #expect(frame.maxY == anchor.y && frame.maxX == anchor.x)
         }
-        #expect(PanelPlacement.listSize(matches: 1, showFilter: false).height == 48)
+        #expect(PanelPlacement.listSize(matches: 1, showFilter: false).height == 42)
     }
 
     @Test func panelStaysInsideTheChosenScreenAndBelowTheMenuBar() {

@@ -68,6 +68,31 @@ enum WindowTests {
         Application.main()
     }
 
+    static func glassContent(_ panel: ExpansionPanel, radius: CGFloat = 20) -> NSView {
+        guard let glass = panel.contentView as? NSGlassEffectView,
+              let content = glass.contentView, glass.style == .regular,
+              glass.cornerRadius == radius, glass.layer?.borderWidth == 0,
+              !panel.isOpaque, panel.backgroundColor?.alphaComponent == 0, panel.hasShadow,
+              panel.styleMask.contains(.nonactivatingPanel)
+        else { fail("Expected transparent, shadowed panel with native glass and radius \(radius)") }
+        glass.layoutSubtreeIfNeeded()
+        return content
+    }
+
+    static func checkMenuLabel(_ label: NSTextField) {
+        guard let color = label.textColor, color == .labelColor, !label.allowsVibrancy,
+              label.font?.pointSize == 13, label.isEnabled, label.alphaValue == 1
+        else { fail("Menu labels must retain their full system color in a non-key window") }
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            guard let appearance = NSAppearance(named: name) else { fail("Missing \(name)") }
+            appearance.performAsCurrentDrawingAppearance {
+                guard let gray = color.usingColorSpace(.genericGray), gray.alphaComponent >= 0.8,
+                      name == .aqua ? gray.whiteComponent < 0.25 : gray.whiteComponent > 0.75
+                else { fail("Insufficient label contrast in \(name)") }
+            }
+        }
+    }
+
     static func checkPanelContent() -> [String] {
         var issues = [String]()
         let visible = CGRect(x: 0, y: 0, width: 1400, height: 900)
@@ -81,16 +106,17 @@ enum WindowTests {
             options.layout = layout
             let denied = ExpansionPanel(options: options, windows: items, visible: visible, anchor: anchor,
                                         accessibility: false)
-            guard let surface = denied.contentView else { fail("Missing permission panel") }
+            let surface = glassContent(denied)
             let actions = surface.subviews.compactMap { $0 as? NSButton }
             let labels = surface.subviews.compactMap { $0 as? NSTextField }
             if surface.subviews.contains(where: { $0 is NSScrollView }) || denied.search != nil ||
                 denied.frame.height > 110 || denied.frame.width > 400 {
                 issues.append("\(layout) exposed item content without Accessibility (\(denied.frame.size))")
             }
+            if let label = labels.first { checkMenuLabel(label) }
             if labels.count != 1 || labels.first?.stringValue != String(localized: "layout.axMissing") ||
                 Set(actions.map(\.title)) != [String(localized: "login.systemSettings"), String(localized: "menu.restore")] ||
-                !actions.allSatisfy({ surface.bounds.contains($0.frame) && !$0.isHidden }) {
+                !actions.allSatisfy({ surface.bounds.contains($0.frame) && !$0.isHidden && $0.bezelStyle == .glass }) {
                 issues.append("\(layout) needs a direct System Settings action and Show All")
             }
             var openedSettings = false
@@ -103,24 +129,60 @@ enum WindowTests {
             if !restored { issues.append("Show All button did not restore the divider") }
             denied.close()
         }
+        options.layout = .bar
+        let bar = ExpansionPanel(options: options, windows: items, visible: visible, anchor: anchor,
+                                 accessibility: true)
+        let strip = glassContent(bar, radius: bar.frame.height / 2)
+        guard bar.frame.height == 44, bar.search == nil,
+              let viewport = strip.subviews.compactMap({ $0 as? NSScrollView }).first,
+              let icons = viewport.documentView?.subviews.compactMap({ $0 as? PanelButton }),
+              icons.count == items.count, let first = icons.first, let last = icons.last,
+              first.nameLabel == nil, first.toolTip == NSRunningApplication.current.localizedName,
+              first.frame.size == NSSize(width: 32, height: 32), first.highlightRadius == 16,
+              first.highlightRadius + viewport.frame.minX == bar.frame.height / 2,
+              last.frame.maxX == viewport.frame.width,
+              first.icon.frame.size == NSSize(width: 18, height: 18),
+              first.icon.frame.midX == first.bounds.midX, first.icon.frame.midY == first.bounds.midY
+        else { fail("Floating bar must have concentric icon targets, tooltips and equal end insets") }
+        bar.close()
+
+        options.layout = .list
         let filtered = ExpansionPanel(options: options, windows: items, visible: visible, anchor: anchor,
                                       accessibility: true)
-        guard let field = filtered.search,
-              let scroll = filtered.contentView?.subviews.compactMap({ $0 as? NSScrollView }).first
+        let content = glassContent(filtered)
+        guard let field = filtered.search, let cell = field.cell as? NSSearchFieldCell,
+              let scroll = content.subviews.compactMap({ $0 as? NSScrollView }).first,
+              let buttons = scroll.documentView?.subviews.compactMap({ $0 as? PanelButton }),
+              let selected = buttons.first, let label = selected.nameLabel,
+              let ordinary = buttons.last?.nameLabel
         else { fail("Missing filterable list") }
+        checkMenuLabel(label)
+        checkMenuLabel(ordinary)
+        guard field.focusRingType == .none, !field.isBezeled, !field.drawsBackground,
+              field.font?.pointSize == 13, field.textColor == .labelColor,
+              cell.searchButtonCell?.image != nil, cell.cancelButtonCell != nil,
+              field.frame.height == 2 * field.cornerRadius, field.frame.minX + field.cornerRadius == 20,
+              content.bounds.maxY - field.frame.maxY == field.frame.minX,
+              scroll.frame.minX == field.frame.minX, scroll.frame.minY == field.frame.minX,
+              selected.highlightRadius == field.cornerRadius, selected.frame.width == field.frame.width,
+              selected.frame.height == 30, selected.icon.frame.size == NSSize(width: 18, height: 18),
+              selected.icon.frame.midY == selected.bounds.midY, selected.icon.frame.maxX < label.frame.minX,
+              selected.highlightedRow, let tint = selected.highlightColor, tint.alphaComponent < 0.3,
+              buttons.last?.highlightColor == nil
+        else { fail("Check the filter, row insets, icon alignment and selection tint") }
         let full = filtered.frame
         let searchY = field.frame.maxY
-        if scroll.frame.height != 320 || !scroll.hasVerticalScroller { issues.append("Expected ten visible rows") }
+        if scroll.frame.height != 300 || !scroll.hasVerticalScroller { issues.append("Expected ten visible rows") }
         field.stringValue = "NO MATCH"
         filtered.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
-        if filtered.frame.height != full.height - 9 * 32 || filtered.frame.maxY != full.maxY ||
-            scroll.frame.height != 32 || scroll.hasVerticalScroller || field.frame.maxY + 9 * 32 != searchY {
+        if filtered.frame.height != full.height - 9 * 30 || filtered.frame.maxY != full.maxY ||
+            scroll.frame.height != 30 || scroll.hasVerticalScroller || field.frame.maxY + 9 * 30 != searchY {
             issues.append("Empty result did not shrink to one row at the same anchor (\(filtered.frame.height) pt)")
         }
         field.stringValue = ""
         filtered.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
         if filtered.frame != full || field.frame.maxY != searchY ||
-            scroll.frame.height != 320 || !scroll.hasVerticalScroller {
+            scroll.frame.height != 300 || !scroll.hasVerticalScroller {
             issues.append("Clearing the filter did not restore the full list")
         }
         filtered.close()
@@ -188,16 +250,16 @@ enum WindowTests {
         let help = ExpansionPanel(options: controller.preferences.expansion, windows: [],
                                   visible: CGRect(x: 0, y: 0, width: 1400, height: 900),
                                   anchor: CGPoint(x: 1300, y: 850), accessibility: true)
-        guard let surface = help.contentView else { fail("Missing empty panel") }
+        let surface = glassContent(help)
         let actions = surface.subviews.compactMap { $0 as? NSButton }
         guard Set(actions.map(\.title)) == [String(localized: "menu.settings"), String(localized: "menu.restore")],
-              actions.allSatisfy({ surface.bounds.contains($0.frame) && !$0.isHidden })
+              actions.allSatisfy({ surface.bounds.contains($0.frame) && !$0.isHidden && $0.bezelStyle == .glass })
         else { fail("The Settings and Show All actions must fit inside the panel") }
         help.close()
         guard controller.preferences.expansion.layout == .bar, content.layoutDetails?.isHidden == false,
               controller.session.divider == .wide else { fail("Floating bar did not fold") }
         controller.toggle()
-        guard let panel = controller.panel, panel.isVisible, panel.contentView is NSVisualEffectView,
+        guard let panel = controller.panel, panel.isVisible, panel.contentView is NSGlassEffectView,
               panel.search == nil else { fail("Missing floating bar") }
         controller.toggle()
         guard controller.panel == nil, !panel.isVisible, controller.session.divider == .wide
@@ -229,6 +291,27 @@ enum WindowTests {
         send(126)
         send(36)
         guard choice == 1 else { fail("Up/Return chose wrong item") }
+        guard let editor = search.currentEditor() as? NSTextView else { fail("Missing field editor") }
+        let top = test.frame.maxY
+        let searchTop = test.frame.minY + search.frame.maxY
+        // Committed input drives the filter. Start composing the next word
+        // while the panel is shrinking. Marked text alone need not notify
+        // the field delegate until the input method commits the composition.
+        let insertion = NSRange(location: NSNotFound, length: 0)
+        editor.insertText("NO MATCH", replacementRange: insertion)
+        editor.setMarkedText("あ", selectedRange: NSRange(location: 1, length: 0), replacementRange: insertion)
+        let deadline = Date(timeIntervalSinceNow: 2)
+        while test.frame.height != 76, Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        guard test.frame.height == 76, test.frame.maxY == top,
+              test.frame.minY + search.frame.maxY == searchTop
+        else { fail("Typing did not resize below the search field (\(test.frame), \(search.frame))") }
+        guard editor.hasMarkedText(), search.currentEditor() === editor
+        else { fail("Filtering lost the field editor or its marked text") }
+        send(53)
+        guard test.isVisible else { fail("Escape closed the panel during composition") }
+        editor.unmarkText()
         search.stringValue = "NO MATCH"
         test.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: search))
         choice = nil
