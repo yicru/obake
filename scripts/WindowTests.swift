@@ -9,6 +9,7 @@ import MenuBarCore
 enum WindowTests {
     static func main() {
         UserDefaults.standard.set(false, forKey: "HasSeenSetup")
+        ExpansionPreferences().save(to: .standard)
         Task { @MainActor in
             guard let controller = NSApp.delegate as? AppController else { fail("Missing delegate") }
             let window = await frontWindow("window.welcome", controller)
@@ -38,6 +39,7 @@ enum WindowTests {
             checkApply(controller.preferences)
             checkSelectionWarnings()
             await checkLiveShortcutRefresh(controller, window)
+            await checkLayouts(controller, content)
             controller.openGuide()
             checkTitle(window, "window.welcome")
             controller.beginTrial()
@@ -64,6 +66,80 @@ enum WindowTests {
             NSApp.terminate(nil)
         }
         Application.main()
+    }
+
+    static func checkLayouts(_ controller: AppController, _ content: SettingsViewController) async {
+        func card(_ layout: String, in view: NSView) -> NSButton? {
+            if view.identifier?.rawValue == "layout." + layout { return view as? NSButton }
+            for child in view.subviews {
+                if let button = card(layout, in: child) { return button }
+            }
+            return nil
+        }
+        guard let bar = card("bar", in: content.view), let list = card("list", in: content.view),
+              let inline = card("inline", in: content.view), inline.state == .on,
+              content.layoutDetails?.isHidden == true else { fail("Missing Inline default or cards") }
+        controller.toggle()
+        guard controller.panel == nil, controller.session.divider == .wide else { fail("Inline regression") }
+        controller.toggle()
+        // A real NSStatusItem provides a macOS 26 fixture without screen or AX access.
+        let fixture = NSStatusBar.system.statusItem(withLength: 24)
+        fixture.button?.title = "T"
+        try? await Task.sleep(for: .milliseconds(250))
+        guard let window = fixture.button?.window else { fail("Missing status fixture") }
+        let number = CGWindowID(window.windowNumber)
+        let original = StatusWindow.read().first { $0.id == number }
+        print("Status fixture before fold: \(String(describing: original))")
+        bar.performClick(nil)
+        try? await Task.sleep(for: .milliseconds(250))
+        let folded = StatusWindow.read().first { $0.id == number }
+        print("Status fixture after fold: \(String(describing: folded))")
+        guard controller.preferences.expansion.layout == .bar, content.layoutDetails?.isHidden == false,
+              controller.session.divider == .wide else { fail("Floating bar did not fold") }
+        controller.toggle()
+        guard let panel = controller.panel, panel.isVisible, panel.contentView is NSVisualEffectView,
+              panel.search == nil else { fail("Missing floating bar") }
+        controller.toggle()
+        guard controller.panel == nil, !panel.isVisible, controller.session.divider == .wide
+        else { fail("Panel toggle did not preserve folded state") }
+        list.performClick(nil)
+        guard controller.preferences.expansion.layout == .list, !controller.preferences.expansion.showFilter
+        else { fail("Missing vertical list default") }
+        var options = controller.preferences.expansion
+        options.showFilter = true
+        options.closeOnBlur = false
+        let items = [1, 2].map { PanelItem(window: StatusWindow(id: UInt32($0), pid: getpid(),
+                                                                 frame: .zero, onScreen: false)) }
+        let test = ExpansionPanel(options: options, items: items, visible: NSScreen.screens[0].visibleFrame,
+                                  anchor: window.frame.origin, accessibility: true)
+        var choice: CGWindowID?
+        test.onChoose = { choice = $0.id }
+        test.makeKeyAndOrderFront(nil)
+        guard let search = test.search else { fail("Missing filter") }
+        test.makeFirstResponder(search)
+        func send(_ code: UInt16) {
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: test.windowNumber, context: nil, characters: "",
+                charactersIgnoringModifiers: "", isARepeat: false, keyCode: code) else { fail("No key") }
+            test.sendEvent(event)
+        }
+        send(125)
+        send(36)
+        guard choice == 2 else { fail("Down/Return chose wrong item") }
+        send(126)
+        send(36)
+        guard choice == 1 else { fail("Up/Return chose wrong item") }
+        search.stringValue = "NO MATCH"
+        test.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: search))
+        choice = nil
+        send(36)
+        guard choice == nil else { fail("Empty filter activated an item") }
+        send(53)
+        guard !test.isVisible else { fail("Escape failed to close panel") }
+        inline.performClick(nil)
+        guard controller.preferences.expansion.layout == .inline, controller.session.divider == .normal,
+              content.layoutDetails?.isHidden == true else { fail("Did not restore Inline") }
+        NSStatusBar.system.removeStatusItem(fixture)
     }
 
     static func checkSelectionWarnings() {

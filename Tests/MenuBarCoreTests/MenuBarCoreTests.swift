@@ -3,6 +3,63 @@ import MenuBarCore
 import Testing
 
 struct MenuBarCoreTests {
+    @Test func expansionIsOptInAndRoundTrips() throws {
+        let domain = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        defaults.set("Ctrl+Cmd+K", forKey: "ToggleShortcut")
+        var options = ExpansionPreferences(defaults: defaults)
+        #expect(options.layout == .inline)
+        #expect(options.closeOnBlur && options.showTooltips && !options.showFilter)
+        #expect(defaults.object(forKey: "Expansion") == nil)
+        options.showFilter = true
+        options.showTooltips = false
+        options.closeOnBlur = false
+        for layout in ExpansionLayout.allCases {
+            options.layout = layout
+            options.save(to: defaults)
+            #expect(ExpansionPreferences(defaults: defaults) == options)
+        }
+        #expect(defaults.string(forKey: "ToggleShortcut") == "Ctrl+Cmd+K")
+        defaults.set(["layout": "unknown"], forKey: "Expansion")
+        #expect(ExpansionPreferences(defaults: defaults) == ExpansionPreferences())
+        defaults.set(["layout": "bar", "showTooltips": "bad"], forKey: "Expansion")
+        #expect(ExpansionPreferences(defaults: defaults).showTooltips)
+    }
+
+    @Test func filterRetainsIdentityAcrossDuplicateNamesAndClampsSelection() {
+        var selection = ItemSelection(["Clock", "写真", "Clock", "Mail"])
+        selection.move(up: true)
+        #expect(selection.selected == 0)
+        selection.filter(" clO ")
+        #expect(selection.matches == [0, 2])
+        selection.move(up: false)
+        selection.move(up: false)
+        #expect(selection.selected == 2)
+        selection.filter("")
+        #expect(selection.selected == 2)
+        selection.move(up: true)
+        selection.filter("真")
+        #expect(selection.selected == 1)
+        selection.filter("missing")
+        selection.move(up: false)
+        #expect(selection.matches.isEmpty && selection.selected == nil)
+        selection.filter("  ")
+        #expect(selection.selected == 0)
+        #expect(ItemSelection([]).selected == nil)
+    }
+
+    @Test func panelStaysInsideTheChosenScreenAndBelowTheMenuBar() {
+        let visible = CGRect(x: -1200, y: 50, width: 1200, height: 800)
+        let size = CGSize(width: 220, height: 120)
+        #expect(PanelPlacement.frame(size: size, visible: visible, anchor: CGPoint(x: -1170, y: 900))
+                == CGRect(x: -1200, y: 730, width: 220, height: 120))
+        #expect(PanelPlacement.frame(size: size, visible: visible, anchor: CGPoint(x: 50, y: 835))
+                == CGRect(x: -220, y: 715, width: 220, height: 120))
+        #expect(PanelPlacement.frame(size: CGSize(width: 2500, height: 1300), visible: visible,
+                                     anchor: .zero) == visible)
+    }
+
     @Test func startsNormalAndAlternatesWithoutATimer() {
         var session = Session()
         #expect(session.divider == .normal)

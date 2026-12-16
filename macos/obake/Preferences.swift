@@ -31,6 +31,14 @@ final class Preferences {
     private let keys = HotKeys()
     var onChange: (() -> Void)?
 
+    var expansion = ExpansionPreferences(defaults: .standard) {
+        didSet {
+            guard expansion != oldValue else { return }
+            expansion.save(to: .standard)
+            notifyChange()
+        }
+    }
+
     var modifiers: Shortcut.Modifiers {
         didSet { if modifiers != oldValue { notifyChange() } }
     }
