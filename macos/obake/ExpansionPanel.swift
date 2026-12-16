@@ -135,7 +135,15 @@ private struct FilterField: View {
         .frame(height: PanelPlacement.filterHeight - PanelPlacement.inset)
         // A recessed field in the menu's glass, without a second backdrop.
         .background(.quaternary, in: .rect(cornerRadius: PanelPlacement.innerRadius))
-        .onAppear { focused = true }
+        .onAppear {
+            // SwiftUI can mount the field before the nonactivating panel is
+            // ordered in. Only ask for focus after AppKit's initial key pass.
+            DispatchQueue.main.async {
+                guard let panel = model.panel, panel.isVisible else { return }
+                focused = true
+                panel.focusFilter()
+            }
+        }
     }
 }
 
@@ -356,6 +364,26 @@ final class ExpansionPanel: GlassPanel {
             model.selection.updateNames(resolved.map(\.name), query: model.query)
             resizeList()
             if let pendingChoice { onChoose?(resolved[pendingChoice].window) }
+        }
+    }
+
+    fileprivate func focusFilter() {
+        // An accessory panel can be key while another app remains active.
+        // If SwiftUI hasn't installed its editor, ask the one editable field
+        // in this host to become first responder, without activating the app.
+        guard !(firstResponder is NSTextView), let host = contentView else { return }
+        func editableField(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable { return field }
+            for child in view.subviews {
+                if let field = editableField(in: child) { return field }
+            }
+            return nil
+        }
+        host.layoutSubtreeIfNeeded()
+        if let field = editableField(in: host) {
+            makeFirstResponder(field)
+        } else {
+            selectNextKeyView(nil)
         }
     }
 

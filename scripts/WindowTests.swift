@@ -295,10 +295,17 @@ enum WindowTests {
         test.onChoose = { choice = $0.id }
         test.makeKeyAndOrderFront(nil)
         try? await Task.sleep(for: .milliseconds(300))
-        guard test.model.hasFilter, let editor = test.firstResponder as? NSTextView,
-              let search = ControlProbe.rect("panel.filter", in: test),
+        guard test.model.hasFilter, let search = ControlProbe.rect("panel.filter", in: test),
               let symbol = ControlProbe.rect("panel.magnifier", in: test)
-        else { fail("Missing focused SwiftUI text field (\(String(describing: test.firstResponder)))") }
+        else { fail("Missing magnifier or search control") }
+        guard let editor = test.firstResponder as? NSTextView else {
+            func describe(_ view: NSView) {
+                print(type(of: view), view.frame, view.acceptsFirstResponder)
+                view.subviews.forEach(describe)
+            }
+            describe(test.contentView!)
+            fail("Missing focused SwiftUI text field (\(String(describing: test.firstResponder)), key \(test.isKeyWindow))")
+        }
         send(125, to: test)
         send(36, to: test)
         guard choice == 2 else { fail("Down/Return chose wrong item") }
@@ -320,7 +327,7 @@ enum WindowTests {
         guard test.surfaceFrame.height == 84, test.surfaceFrame.maxY == top,
               let after = ControlProbe.rect("panel.filter", in: test),
               abs(test.frame.minY + after.maxY - searchTop) <= 1
-        else { fail("Typing did not resize below the search field (\(test.surfaceFrame), \(search))") }
+        else { fail("Typing did not resize below the search field (\(test.surfaceFrame), \(search), \(test.model.query))") }
         guard editor.hasMarkedText(), test.firstResponder === editor
         else { fail("Filtering lost the field editor or its marked text") }
         send(53, to: test, characters: "\u{1b}")
