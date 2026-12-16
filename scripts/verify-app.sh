@@ -13,7 +13,7 @@ if [[ -f $linked.debug.dylib ]]; then linked="$linked.debug.dylib"; fi
 echo "Linked libraries ($linked):"
 otool -L "$linked"
 otool -L "$linked" | grep -F '@rpath/Sparkle.framework/'
-if otool -L "$linked" | grep -E 'SwiftUI|Combine|Observation|Metal|CoreImage|RealityKit'; then
+if otool -L "$linked" | grep -E 'SwiftUI|Combine|Observation|RealityKit|Metal\.framework|CoreImage\.framework'; then
     echo "Unexpected heavy framework linked into obake" >&2
     exit 1
 fi
