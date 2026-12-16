@@ -164,7 +164,7 @@ struct SettingsView: View {
                 Button("menu.restore") { app?.restore() }
                 if model.inline {
                     Text("settings.restoreHint")
-                        .accessibilityIdentifier("settings.restoreHint")
+                        .controlIdentifier("settings.restoreHint")
                         .font(detailFont)
                         .foregroundStyle(.secondary)
                 }
@@ -438,7 +438,7 @@ private struct LayoutTile: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .accessibilityIdentifier("layout." + layout.rawValue)
+        .controlIdentifier("layout." + layout.rawValue)
         .accessibilityLabel(labels.0)
         .accessibilityHint(labels.1)
         .accessibilityAddTraits(selected ? .isSelected : [])

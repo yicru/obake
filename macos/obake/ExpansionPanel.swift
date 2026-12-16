@@ -3,6 +3,15 @@ import MenuBarCore
 import QuartzCore
 import SwiftUI
 
+extension View {
+    func controlIdentifier(_ name: String) -> some View {
+        accessibilityIdentifier(name)
+            #if WINDOW_TEST
+            .background { ControlProbe(name: name).allowsHitTesting(false) }
+            #endif
+    }
+}
+
 private enum PanelStyle {
     static let barInset: CGFloat = 6
     static let diameter: CGFloat = 32
@@ -100,13 +109,14 @@ private struct FilterField: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
+                .controlIdentifier("panel.magnifier")
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             TextField("panel.filter", text: $model.query)
                 .textFieldStyle(.plain)
                 .focusEffectDisabled()
                 .focused($focused)
-                .accessibilityIdentifier("panel.filter")
+                .controlIdentifier("panel.filter")
             if !model.query.isEmpty {
                 Button {
                     model.query = ""
@@ -117,7 +127,7 @@ private struct FilterField: View {
                         .frame(width: 20, height: 24)
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("panel.clear")
+                .controlIdentifier("panel.clear")
             }
         }
         .padding(.leading, 10)
@@ -164,9 +174,9 @@ private struct ExpansionMenu: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 Button(model.settingsTitle) { model.panel?.onSettings?() }
-                    .accessibilityIdentifier("panel.settings")
+                    .controlIdentifier("panel.settings")
                 Button("menu.restore") { model.panel?.onRestore?() }
-                    .accessibilityIdentifier("panel.restore")
+                    .controlIdentifier("panel.restore")
             }
             .buttonStyle(.glass)
         }

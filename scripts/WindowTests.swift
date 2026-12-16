@@ -8,6 +8,25 @@ import SwiftUI
 }
 extension NSHostingView: HostingSurface {}
 
+// On a runner without an AX client SwiftUI need not materialize its virtual
+// accessibility children. Measure real controls in their hosting windows and
+// deliver local mouse events without requesting any system permissions.
+struct ControlProbe: NSViewRepresentable {
+    static let views = NSMapTable<NSString, NSView>.strongToWeakObjects()
+    let name: String
+
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ view: NSView, context: Context) {
+        Self.views.setObject(view, forKey: name as NSString)
+    }
+
+    static func rect(_ name: String, in window: NSWindow) -> NSRect? {
+        guard let view = views.object(forKey: name as NSString),
+              view.window === window, !view.isHiddenOrHasHiddenAncestor else { return nil }
+        return view.convert(view.bounds, to: nil)
+    }
+}
+
 // Run the regular AppKit event loop, with Launch Services supplying the same
 // foreground launch and reopen requests that a Finder double-click would send.
 @main
@@ -90,14 +109,18 @@ enum WindowTests {
         host.layoutSubtreeIfNeeded()
     }
 
-    static func element(_ identifier: String, in root: NSAccessibilityProtocol) -> NSAccessibilityProtocol? {
-        if root.accessibilityIdentifier() == identifier { return root }
-        for child in root.accessibilityChildren() ?? [] {
-            if let child = child as? NSAccessibilityProtocol, let found = element(identifier, in: child) {
-                return found
-            }
+    static func click(_ name: String, in window: NSWindow) async {
+        guard let rect = ControlProbe.rect(name, in: window), !rect.isEmpty,
+              NSRect(origin: .zero, size: window.frame.size).contains(rect)
+        else { fail("Missing or clipped control \(name) in \(window.frame)") }
+        let point = NSPoint(x: rect.midX, y: rect.midY)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1) else { fail("No mouse event") }
+            NSApp.postEvent(event, atStart: false)
         }
-        return nil
+        try? await Task.sleep(for: .milliseconds(200))
     }
 
     static func send(_ code: UInt16, to window: NSWindow, characters: String = "") {
@@ -111,8 +134,8 @@ enum WindowTests {
         guard PanelPreview(environment: [:]) == nil,
               PanelPreview(environment: ["OBAKE_PREVIEW_PANEL": "invalid"]) == nil
         else { fail("Preview must be opt-in") }
-        let visible = CGRect(x: 0, y: 0, width: 1400, height: 900)
-        let anchor = CGPoint(x: 1300, y: 850)
+        let visible = NSScreen.screens[0].visibleFrame.insetBy(dx: 8, dy: 8)
+        let anchor = CGPoint(x: visible.maxX - 20, y: visible.maxY - 10)
         for mode in PanelPreview.Mode.allCases {
             guard let preview = PanelPreview(environment: ["OBAKE_PREVIEW_PANEL": mode.rawValue])
             else { fail("No preview for \(mode)") }
@@ -151,18 +174,16 @@ enum WindowTests {
             guard denied.model.items.isEmpty, !denied.model.hasFilter,
                   denied.model.message == String(localized: "layout.axMissing"),
                   denied.model.settingsTitle == String(localized: "login.systemSettings"),
-                  denied.surfaceFrame.height <= 110, denied.surfaceFrame.width <= 400,
-                  let settings = element("panel.settings", in: denied.contentView!),
-                  let restore = element("panel.restore", in: denied.contentView!)
+                  denied.surfaceFrame.height <= 110, denied.surfaceFrame.width <= 400
             else { fail("Missing compact guidance for denied \(layout)") }
             var openedSettings = false
             var restored = false
             denied.onSettings = { openedSettings = true }
             denied.onRestore = { restored = true }
-            guard settings.accessibilityPerformPress(), restore.accessibilityPerformPress()
-            else { fail("Guidance controls inaccessible") }
-            try? await Task.sleep(for: .milliseconds(100))
-            guard openedSettings && restored else { fail("Guidance actions did not fire") }
+            await click("panel.settings", in: denied)
+            guard openedSettings && !restored else { fail("System Settings click did not request access") }
+            await click("panel.restore", in: denied)
+            guard restored else { fail("Show All click did not restore the divider") }
             denied.close()
         }
         options.layout = .bar
@@ -193,12 +214,12 @@ enum WindowTests {
 
     static func checkLayouts(_ controller: AppController, _ content: SettingsViewController) async {
         func select(_ layout: ExpansionLayout) async {
-            guard let tile = element("layout." + layout.rawValue, in: content.view),
-                  tile.accessibilityPerformPress() else { fail("Missing accessible tile for \(layout)") }
-            try? await Task.sleep(for: .milliseconds(180))
+            guard let window = content.view.window else { fail("Missing settings window") }
+            window.makeKeyAndOrderFront(nil)
+            await click("layout." + layout.rawValue, in: window)
             guard content.model.options.layout == layout,
                   content.model.permissions.isEmpty == (layout == .inline),
-                  (element("settings.restoreHint", in: content.view) != nil) == (layout == .inline)
+                  (ControlProbe.rect("settings.restoreHint", in: window) != nil) == (layout == .inline)
             else { fail("Incorrect controls for \(layout)") }
         }
         await checkPanelContent()
@@ -275,8 +296,9 @@ enum WindowTests {
         test.makeKeyAndOrderFront(nil)
         try? await Task.sleep(for: .milliseconds(300))
         guard test.model.hasFilter, let editor = test.firstResponder as? NSTextView,
-              let field = element("panel.filter", in: test.contentView!)
-        else { fail("Missing focused SwiftUI text field") }
+              let search = ControlProbe.rect("panel.filter", in: test),
+              let symbol = ControlProbe.rect("panel.magnifier", in: test)
+        else { fail("Missing focused SwiftUI text field (\(String(describing: test.firstResponder)))") }
         send(125, to: test)
         send(36, to: test)
         guard choice == 2 else { fail("Down/Return chose wrong item") }
@@ -284,9 +306,9 @@ enum WindowTests {
         send(36, to: test)
         guard choice == 1 else { fail("Up/Return chose wrong item") }
         let top = test.surfaceFrame.maxY
-        let search = field.accessibilityFrame()
-        guard search.minX >= test.surfaceFrame.minX + 32, search.width > 120,
-              element("panel.clear", in: test.contentView!) == nil
+        let searchTop = test.frame.minY + search.maxY
+        guard search.minX >= symbol.maxX + 5, search.width > 120,
+              ControlProbe.rect("panel.clear", in: test) == nil
         else { fail("Search text must start after the magnifier, with no clear button yet") }
         let insertion = NSRange(location: NSNotFound, length: 0)
         editor.insertText("NO MATCH", replacementRange: insertion)
@@ -296,7 +318,8 @@ enum WindowTests {
             try? await Task.sleep(for: .milliseconds(25))
         }
         guard test.surfaceFrame.height == 84, test.surfaceFrame.maxY == top,
-              field.accessibilityFrame().minY == search.minY
+              let after = ControlProbe.rect("panel.filter", in: test),
+              abs(test.frame.minY + after.maxY - searchTop) <= 1
         else { fail("Typing did not resize below the search field (\(test.surfaceFrame), \(search))") }
         guard editor.hasMarkedText(), test.firstResponder === editor
         else { fail("Filtering lost the field editor or its marked text") }
@@ -306,9 +329,7 @@ enum WindowTests {
         choice = nil
         send(36, to: test)
         guard choice == nil else { fail("Empty filter activated an item") }
-        guard let clear = element("panel.clear", in: test.contentView!), clear.accessibilityPerformPress()
-        else { fail("Missing clear button while filtering") }
-        try? await Task.sleep(for: .milliseconds(200))
+        await click("panel.clear", in: test)
         guard test.model.query.isEmpty, test.surfaceFrame.height == 114, test.surfaceFrame.maxY == top
         else { fail("Clear did not restore the filtered panel") }
         send(53, to: test)
