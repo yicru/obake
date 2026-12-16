@@ -35,7 +35,9 @@
 | [Session](../Sources/MenuBarCore/Session.swift) | 区切り幅と案内・設定・復旧の遷移。初回の試行中だけ、閉じる、最小化、非アクティブ化でも戻す |
 | [Shortcut](../Sources/MenuBarCore/Shortcut.swift) | 保存形式、登録の確定、現行 ID と押下・解放の照合 |
 | [Application](../macos/obake/Application.swift) | AppKit のメインスレッドで 2 個の NSStatusItem、NSMenu、ウインドウ、復旧経路を管理 |
-| [SettingsView](../macos/obake/SettingsView.swift) | AppKit の配置図、試行、1 枚の設定、復旧。開発言語は英語。`String(localized:)` が同じキーで [英語・日本語](../macos/obake/Resources)を参照 |
+| [SettingsView](../macos/obake/SettingsView.swift) | SwiftUI で案内、試行、設定、復旧を1枚に表示。設定本体は標準のグループ化フォーム。[英語・日本語](../macos/obake/Resources)の共通キーを使う |
+| [ExpansionPanel](../macos/obake/ExpansionPanel.swift) | 透明な NSPanel が画面上の位置とキー入力を管理し、SwiftUI がメニューの形状と Liquid Glass を描く |
+| [PanelPreview](../macos/obake/PanelPreview.swift) | 撮影用の環境変数を指定したときだけ、通常のアプリデリゲートに代わってサンプルを表示 |
 | [HotKeys](../macos/obake/HotKeys.swift) | Carbon の公開 API で通常キーだけを登録。旧キー解放の失敗は再起動を案内 |
 | [Preferences](../macos/obake/Preferences.swift) | UserDefaults と SMAppService。登録済みのキーと選択候補を区別 |
 

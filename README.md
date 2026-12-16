@@ -137,7 +137,7 @@ Settings warns about matching macOS shortcuts and registration errors. If a chan
 
 ## Development
 
-The standalone build and the [Xcode project](macos/obake.xcodeproj) use the same [AppKit sources](macos/obake) and [Swift core](Sources/MenuBarCore). Run `swift test` with Swift 6 or later on Linux for the core and preference migration tests. macOS adds tests for all 156 shortcut combinations, system shortcuts and registration errors. [CI](.github/workflows/ci.yml) also checks both Mac build paths and the [legacy Rust implementation](crates).
+The standalone build and the [Xcode project](macos/obake.xcodeproj) use the same [AppKit and SwiftUI sources](macos/obake) and [Swift core](Sources/MenuBarCore). Run `swift test` with Swift 6 or later on Linux for the core and preference migration tests. macOS adds tests for all 156 shortcut combinations, system shortcuts and registration errors. [CI](.github/workflows/ci.yml) also checks both Mac build paths and the [legacy Rust implementation](crates).
 
 [Design notes](docs/design.md) · [Research](docs/research.md) · [Rust test results](docs/legacy-rust.md) (Japanese)
 

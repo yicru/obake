@@ -1,6 +1,44 @@
 import AppKit
 import Carbon.HIToolbox
 import MenuBarCore
+import SwiftUI
+
+@MainActor private protocol HostingSurface {
+    var sizingOptions: NSHostingSizingOptions { get }
+}
+extension NSHostingView: HostingSurface {}
+
+// On a runner without an AX client SwiftUI need not materialize its virtual
+// accessibility children. Measure real controls in their hosting windows and
+// deliver local mouse events without requesting any system permissions.
+struct ControlProbe: NSViewRepresentable {
+    final class Marker: NSView {
+        var controlName = ""
+    }
+
+    let name: String
+
+    func makeNSView(context: Context) -> Marker { Marker() }
+    func updateNSView(_ view: Marker, context: Context) {
+        view.controlName = name
+    }
+
+    static func rect(_ name: String, in window: NSWindow) -> NSRect? {
+        // A grouped Form can retain and reuse offscreen row hosts.
+        func locate(in view: NSView) -> NSRect? {
+            guard !view.isHidden else { return nil }
+            if let marker = view as? Marker, marker.controlName == name {
+                return view.convert(view.bounds, to: nil)
+            }
+            for child in view.subviews {
+                if let rect = locate(in: child) { return rect }
+            }
+            return nil
+        }
+        guard let root = window.contentView else { return nil }
+        return locate(in: root)
+    }
+}
 
 // Run the regular AppKit event loop, with Launch Services supplying the same
 // foreground launch and reopen requests that a Finder double-click would send.
@@ -18,16 +56,18 @@ enum WindowTests {
                   MenuMark.folded.representations.allSatisfy({ $0 is NSBitmapImageRep })
             else { fail("MenuMark icons must be pre-rasterized NSBitmapImageReps") }
             guard let content = window.contentViewController as? SettingsViewController else {
-                fail("Missing AppKit content")
+                fail("Missing SwiftUI content")
             }
-            controller.beginTrial()
+            send(36, to: window, characters: "\r")
+            try? await Task.sleep(for: .milliseconds(150))
+            guard controller.session.page == .trial else { fail("Return did not start the trial") }
             checkTitle(window, "window.welcome")
-            guard content.trialTitle == String(localized: "trial.question") else {
+            guard content.model.trialTitle == String(localized: "trial.question") else {
                 fail("Missing trial question")
             }
             controller.applicationDidResignActive(Notification(name: NSApplication.didResignActiveNotification))
             guard controller.session.divider == .normal,
-                  content.trialTitle == String(localized: "trial.restored")
+                  content.model.trialTitle == String(localized: "trial.restored")
             else { fail("Trial question did not follow the divider") }
             controller.openRecovery()
             checkTitle(window, "window.recovery")
@@ -52,6 +92,9 @@ enum WindowTests {
             guard !window.isVisible, controller.session.page == nil, controller.session.divider == .normal
             else { fail("Escape did not close and restore the trial") }
 
+            try? await Task.sleep(for: .milliseconds(100))
+            guard window.contentViewController == nil, controller.preferences.onChange == nil
+            else { fail("Closed settings retained the view or its preference subscription") }
             let reopen = Process()
             reopen.executableURL = URL(fileURLWithPath: "/usr/bin/open")
             reopen.arguments = [Bundle.main.bundlePath]
@@ -59,7 +102,7 @@ enum WindowTests {
             let reopened = await frontWindow("window.settings", controller)
             guard window === reopened else { fail("Reopen created a second window") }
             guard reopened.contentViewController is SettingsViewController else {
-                fail("Reopen did not reattach AppKit content")
+                fail("Reopen did not reattach SwiftUI content")
             }
             print("Window tests passed")
             fflush(stdout)
@@ -68,36 +111,75 @@ enum WindowTests {
         Application.main()
     }
 
-    static func glassContent(_ panel: ExpansionPanel, radius: CGFloat = 20) -> NSView {
-        guard let glass = panel.contentView as? NSGlassEffectView,
-              let content = glass.contentView, glass.style == .regular,
-              glass.cornerRadius == radius, glass.layer?.borderWidth == 0,
-              !panel.isOpaque, panel.backgroundColor?.alphaComponent == 0, panel.hasShadow,
-              panel.styleMask.contains(.nonactivatingPanel)
-        else { fail("Expected transparent, shadowed panel with native glass and radius \(radius)") }
-        glass.layoutSubtreeIfNeeded()
-        return content
+    static func checkGlass(_ panel: ExpansionPanel) {
+        let capsule = panel.model.options.layout == .bar && !panel.model.items.isEmpty
+        guard let host = panel.contentView, let surface = host as? HostingSurface,
+              surface.sizingOptions.isEmpty, host.layer?.isOpaque == false,
+              host.layer?.borderWidth == 0, host.layer?.backgroundColor?.alpha == 0,
+              host.layer?.masksToBounds == true,
+              host.layer?.cornerCurve == (capsule ? .circular : .continuous),
+              host.layer?.cornerRadius == (capsule ? 22 : 20),
+              host.bounds.size == panel.frame.size,
+              !panel.isOpaque, panel.backgroundColor?.alphaComponent == 0, !panel.hasShadow,
+              !panel.styleMask.contains(.titled), panel.styleMask.contains(.nonactivatingPanel),
+              panel.styleMask.contains(.fullSizeContentView)
+        else { fail("Expected transparent, unsized SwiftUI host without window chrome or shadow") }
+        host.layoutSubtreeIfNeeded()
     }
 
-    static func checkMenuLabel(_ label: NSTextField) {
-        guard let color = label.textColor, color == .labelColor, !label.allowsVibrancy,
-              label.font?.pointSize == 13, label.isEnabled, label.alphaValue == 1
-        else { fail("Menu labels must retain their full system color in a non-key window") }
-        for name in [NSAppearance.Name.aqua, .darkAqua] {
-            guard let appearance = NSAppearance(named: name) else { fail("Missing \(name)") }
-            appearance.performAsCurrentDrawingAppearance {
-                guard let gray = color.usingColorSpace(.genericGray), gray.alphaComponent >= 0.8,
-                      name == .aqua ? gray.whiteComponent < 0.25 : gray.whiteComponent > 0.75
-                else { fail("Insufficient label contrast in \(name)") }
-            }
+    static func click(_ name: String, in window: NSWindow) async {
+        guard let rect = ControlProbe.rect(name, in: window), !rect.isEmpty,
+              NSRect(origin: .zero, size: window.frame.size).contains(rect)
+        else { fail("Missing or clipped control \(name) in \(window.frame)") }
+        let point = NSPoint(x: rect.midX, y: rect.midY)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1) else { fail("No mouse event") }
+            NSApp.postEvent(event, atStart: false)
         }
+        try? await Task.sleep(for: .milliseconds(200))
     }
 
-    static func checkPanelContent() -> [String] {
-        var issues = [String]()
-        let visible = CGRect(x: 0, y: 0, width: 1400, height: 900)
-        let anchor = CGPoint(x: 1300, y: 850)
-        // The same host can supply all 17 windows on macOS 26.
+    static func send(_ code: UInt16, to window: NSWindow, characters: String = "") {
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: characters,
+            charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) else { fail("No key") }
+        window.sendEvent(event)
+    }
+
+    static func checkPanelContent() async {
+        guard PanelPreview(environment: [:]) == nil,
+              PanelPreview(environment: ["OBAKE_PREVIEW_PANEL": "invalid"]) == nil
+        else { fail("Preview must be opt-in") }
+        let visible = NSScreen.screens[0].visibleFrame.insetBy(dx: 8, dy: 8)
+        let anchor = CGPoint(x: visible.maxX - 20, y: visible.maxY - 10)
+        for mode in PanelPreview.Mode.allCases {
+            guard let preview = PanelPreview(environment: ["OBAKE_PREVIEW_PANEL": mode.rawValue])
+            else { fail("No preview for \(mode)") }
+            if let layout = mode.settingsLayout {
+                var session = Session()
+                session.show(.settings)
+                let model = SettingsModel(app: nil, preferences: Preferences(), session: session, preview: layout)
+                guard model.options.layout == layout, model.permissions.isEmpty == (layout == .inline)
+                else { fail("Wrong settings preview") }
+                continue
+            }
+            let sample = preview.makePanel(visible: visible, anchor: anchor)
+            checkGlass(sample)
+            guard sample.frame.size == sample.model.size, sample.frame.maxY == anchor.y
+            else { fail("Preview must have no rectangular padding outside the glass") }
+            if mode == .empty || mode == .permission {
+                guard sample.model.items.isEmpty, sample.model.accessibility == (mode == .empty)
+                else { fail("Wrong guidance preview") }
+            } else {
+                guard sample.model.items.count == 10, Set(sample.model.items.map(\.name)).count == 10,
+                      sample.model.items.allSatisfy({ $0.icon.isValid }), sample.model.hasFilter == (mode == .filter)
+                else { fail("Expected 10 sample apps in \(mode)") }
+            }
+            sample.close()
+        }
+
         let items = (1...17).map { StatusWindow(id: UInt32($0), pid: getpid(), frame: .zero, onScreen: false) }
         var options = ExpansionPreferences()
         options.showFilter = true
@@ -106,108 +188,92 @@ enum WindowTests {
             options.layout = layout
             let denied = ExpansionPanel(options: options, windows: items, visible: visible, anchor: anchor,
                                         accessibility: false)
-            let surface = glassContent(denied)
-            let actions = surface.subviews.compactMap { $0 as? NSButton }
-            let labels = surface.subviews.compactMap { $0 as? NSTextField }
-            if surface.subviews.contains(where: { $0 is NSScrollView }) || denied.search != nil ||
-                denied.frame.height > 110 || denied.frame.width > 400 {
-                issues.append("\(layout) exposed item content without Accessibility (\(denied.frame.size))")
-            }
-            if let label = labels.first { checkMenuLabel(label) }
-            if labels.count != 1 || labels.first?.stringValue != String(localized: "layout.axMissing") ||
-                Set(actions.map(\.title)) != [String(localized: "login.systemSettings"), String(localized: "menu.restore")] ||
-                !actions.allSatisfy({ surface.bounds.contains($0.frame) && !$0.isHidden && $0.bezelStyle == .glass }) {
-                issues.append("\(layout) needs a direct System Settings action and Show All")
-            }
+            denied.makeKeyAndOrderFront(nil)
+            try? await Task.sleep(for: .milliseconds(200))
+            checkGlass(denied)
+            guard denied.model.items.isEmpty, !denied.model.hasFilter,
+                  denied.model.message == String(localized: "layout.axMissing"),
+                  denied.model.settingsTitle == String(localized: "login.systemSettings"),
+                  denied.frame.height <= 110, denied.frame.width <= 400
+            else { fail("Missing compact guidance for denied \(layout)") }
             var openedSettings = false
             var restored = false
             denied.onSettings = { openedSettings = true }
             denied.onRestore = { restored = true }
-            actions.first { $0.title == String(localized: "login.systemSettings") }?.performClick(nil)
-            if !openedSettings || restored { issues.append("System Settings button did not request access") }
-            actions.first { $0.title == String(localized: "menu.restore") }?.performClick(nil)
-            if !restored { issues.append("Show All button did not restore the divider") }
+            await click("panel.settings", in: denied)
+            guard openedSettings && !restored else { fail("System Settings click did not request access") }
+            await click("panel.restore", in: denied)
+            guard restored else { fail("Show All click did not restore the divider") }
             denied.close()
         }
         options.layout = .bar
         let bar = ExpansionPanel(options: options, windows: items, visible: visible, anchor: anchor,
                                  accessibility: true)
-        let strip = glassContent(bar, radius: bar.frame.height / 2)
-        guard bar.frame.height == 44, bar.search == nil,
-              let viewport = strip.subviews.compactMap({ $0 as? NSScrollView }).first,
-              let icons = viewport.documentView?.subviews.compactMap({ $0 as? PanelButton }),
-              icons.count == items.count, let first = icons.first, let last = icons.last,
-              first.nameLabel == nil, first.toolTip == NSRunningApplication.current.localizedName,
-              first.frame.size == NSSize(width: 32, height: 32), first.highlightRadius == 16,
-              first.highlightRadius + viewport.frame.minX == bar.frame.height / 2,
-              last.frame.maxX == viewport.frame.width,
-              first.icon.frame.size == NSSize(width: 18, height: 18),
-              first.icon.frame.midX == first.bounds.midX, first.icon.frame.midY == first.bounds.midY
-        else { fail("Floating bar must have concentric icon targets, tooltips and equal end insets") }
+        checkGlass(bar)
+        guard bar.frame.height == 44, bar.frame.width == 12 + 17 * 32 + 16 * 2,
+              !bar.model.hasFilter, bar.model.items.count == 17, bar.model.options.showTooltips
+        else { fail("Floating bar must fit every icon with equal end insets") }
         bar.close()
 
         options.layout = .list
         let filtered = ExpansionPanel(options: options, windows: items, visible: visible, anchor: anchor,
                                       accessibility: true)
-        let content = glassContent(filtered)
-        guard let field = filtered.search, let cell = field.cell as? NSSearchFieldCell,
-              let scroll = content.subviews.compactMap({ $0 as? NSScrollView }).first,
-              let buttons = scroll.documentView?.subviews.compactMap({ $0 as? PanelButton }),
-              let selected = buttons.first, let label = selected.nameLabel,
-              let ordinary = buttons.last?.nameLabel
-        else { fail("Missing filterable list") }
-        checkMenuLabel(label)
-        checkMenuLabel(ordinary)
-        guard field.focusRingType == .none, !field.isBezeled, !field.drawsBackground,
-              field.font?.pointSize == 13, field.textColor == .labelColor,
-              cell.searchButtonCell?.image != nil, cell.cancelButtonCell != nil,
-              field.frame.height == 2 * field.cornerRadius, field.frame.minX + field.cornerRadius == 20,
-              content.bounds.maxY - field.frame.maxY == field.frame.minX,
-              scroll.frame.minX == field.frame.minX, scroll.frame.minY == field.frame.minX,
-              selected.highlightRadius == field.cornerRadius, selected.frame.width == field.frame.width,
-              selected.frame.height == 30, selected.icon.frame.size == NSSize(width: 18, height: 18),
-              selected.icon.frame.midY == selected.bounds.midY, selected.icon.frame.maxX < label.frame.minX,
-              selected.highlightedRow, let tint = selected.highlightColor, tint.alphaComponent < 0.3,
-              buttons.last?.highlightColor == nil
-        else { fail("Check the filter, row insets, icon alignment and selection tint") }
+        checkGlass(filtered)
         let full = filtered.frame
-        let searchY = field.frame.maxY
-        if scroll.frame.height != 300 || !scroll.hasVerticalScroller { issues.append("Expected ten visible rows") }
-        field.stringValue = "NO MATCH"
-        filtered.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
-        if filtered.frame.height != full.height - 9 * 30 || filtered.frame.maxY != full.maxY ||
-            scroll.frame.height != 30 || scroll.hasVerticalScroller || field.frame.maxY + 9 * 30 != searchY {
-            issues.append("Empty result did not shrink to one row at the same anchor (\(filtered.frame.height) pt)")
-        }
-        field.stringValue = ""
-        filtered.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
-        if filtered.frame != full || field.frame.maxY != searchY ||
-            scroll.frame.height != 300 || !scroll.hasVerticalScroller {
-            issues.append("Clearing the filter did not restore the full list")
-        }
+        guard filtered.model.hasFilter, full.height == 354, full.maxY == anchor.y,
+              PanelPlacement.innerRadius == 12, filtered.model.selection.matches.count == 17
+        else { fail("Expected ten visible rows") }
+        filtered.model.query = "NO MATCH"
+        guard filtered.frame.height == 84, filtered.frame.maxY == full.maxY,
+              filtered.model.selection.matches.isEmpty
+        else { fail("Empty result did not shrink to one row at the same anchor") }
+        filtered.model.query = ""
+        guard filtered.frame == full else { fail("Clearing did not restore the full list") }
         filtered.close()
-        return issues
     }
 
     static func checkLayouts(_ controller: AppController, _ content: SettingsViewController) async {
-        func card(_ layout: String, in view: NSView) -> NSButton? {
-            if view.identifier?.rawValue == "layout." + layout { return view as? NSButton }
-            for child in view.subviews {
-                if let button = card(layout, in: child) { return button }
-            }
-            return nil
+        func checkForm(_ window: NSWindow) async {
+            guard let bounds = window.screen?.visibleFrame else { fail("Missing settings display") }
+            // Form can replace its row hosts asynchronously after collapsing
+            // a section. Wait for the final row and the footer to settle.
+            let deadline = Date(timeIntervalSinceNow: 2)
+            let layout = content.model.options.layout
+            var details = ""
+            repeat {
+                let updates = ControlProbe.rect("settings.updates", in: window)
+                let footer = ControlProbe.rect("settings.footer", in: window)
+                details = "\(layout) frame=\(window.frame) screen=\(bounds) updates=\(String(describing: updates)) footer=\(String(describing: footer))"
+                let onScreen = window.frame.minY >= bounds.minY - 1 && window.frame.maxY <= bounds.maxY + 1
+                if onScreen {
+                    if window.frame.height >= bounds.height - 1 {
+                        print("Display-limited settings: \(details)")
+                        return
+                    }
+                    if let updates, let footer, updates.minY >= footer.maxY, updates.minY - footer.maxY < 80 {
+                        print("Fitted settings: \(details)")
+                        return
+                    }
+                }
+                try? await Task.sleep(for: .milliseconds(50))
+            } while Date() < deadline
+            fail("Settings must fit the Updates row above the footer: \(details)")
         }
-        func showsRestoreHint(_ view: NSView) -> Bool {
-            if view.isHidden { return false }
-            if let label = view as? NSTextField,
-               label.stringValue == String(localized: "settings.restoreHint") { return true }
-            return view.subviews.contains { showsRestoreHint($0) }
+        func select(_ layout: ExpansionLayout) async {
+            guard let window = content.view.window else { fail("Missing settings window") }
+            window.makeKeyAndOrderFront(nil)
+            await click("layout." + layout.rawValue, in: window)
+            guard content.model.options.layout == layout,
+                  content.model.permissions.isEmpty == (layout == .inline),
+                  (ControlProbe.rect("settings.restoreHint", in: window) != nil) == (layout == .inline)
+            else { fail("Incorrect controls for \(layout)") }
+            await checkForm(window)
         }
-        var issues = checkPanelContent()
-        if !showsRestoreHint(content.view) { issues.append("Missing inline restore hint") }
-        guard let bar = card("bar", in: content.view), let list = card("list", in: content.view),
-              let inline = card("inline", in: content.view), inline.state == .on,
-              content.layoutDetails?.isHidden == true else { fail("Missing Inline default or cards") }
+        await checkPanelContent()
+        guard content.model.inline, content.model.permissions.isEmpty,
+              content.view.window?.titlebarAppearsTransparent == true
+        else { fail("Expected Inline default and a transparent title bar") }
+        await checkForm(content.view.window!)
         controller.toggle()
         guard controller.panel == nil, controller.session.divider == .wide else { fail("Inline regression") }
         controller.toggle()
@@ -235,8 +301,7 @@ enum WindowTests {
         let owner = PanelItem(window: resolved, position: 2)
         guard owner.name == NSRunningApplication.current.localizedName, owner.icon.isValid
         else { fail("Missing resolved app name or icon before screen capture") }
-        bar.performClick(nil)
-        if showsRestoreHint(content.view) { issues.append("Floating bar shows inline restore hint") }
+        await select(.bar)
         try? await Task.sleep(for: .milliseconds(250))
         guard let folded = original.current, folded.matches(fixtureRect()), !folded.onScreen,
               StatusWindow.read().filter({ $0.id == original.id }).count == 1 else {
@@ -250,22 +315,22 @@ enum WindowTests {
         let help = ExpansionPanel(options: controller.preferences.expansion, windows: [],
                                   visible: CGRect(x: 0, y: 0, width: 1400, height: 900),
                                   anchor: CGPoint(x: 1300, y: 850), accessibility: true)
-        let surface = glassContent(help)
-        let actions = surface.subviews.compactMap { $0 as? NSButton }
-        guard Set(actions.map(\.title)) == [String(localized: "menu.settings"), String(localized: "menu.restore")],
-              actions.allSatisfy({ surface.bounds.contains($0.frame) && !$0.isHidden && $0.bezelStyle == .glass })
-        else { fail("The Settings and Show All actions must fit inside the panel") }
+        checkGlass(help)
+        guard help.model.settingsTitle == String(localized: "menu.settings"),
+              help.model.message == String(localized: "panel.empty")
+        else { fail("Missing empty-state actions") }
         help.close()
-        guard controller.preferences.expansion.layout == .bar, content.layoutDetails?.isHidden == false,
+        guard controller.preferences.expansion.layout == .bar,
               controller.session.divider == .wide else { fail("Floating bar did not fold") }
         controller.toggle()
-        guard let panel = controller.panel, panel.isVisible, panel.contentView is NSGlassEffectView,
-              panel.search == nil else { fail("Missing floating bar") }
+        guard let panel = controller.panel, panel.isVisible, !panel.model.hasFilter
+        else { fail("Missing floating bar") }
+        checkGlass(panel)
         controller.toggle()
-        guard controller.panel == nil, !panel.isVisible, controller.session.divider == .wide
-        else { fail("Panel toggle did not preserve folded state") }
-        list.performClick(nil)
-        if showsRestoreHint(content.view) { issues.append("Vertical list shows inline restore hint") }
+        guard controller.panel == nil, !panel.isVisible, panel.model.panel == nil,
+              panel.contentView == nil, controller.session.divider == .wide
+        else { fail("Panel toggle did not release content and preserve folded state") }
+        await select(.list)
         guard controller.preferences.expansion.layout == .list, !controller.preferences.expansion.showFilter
         else { fail("Missing vertical list default") }
         var options = controller.preferences.expansion
@@ -277,54 +342,57 @@ enum WindowTests {
         var choice: CGWindowID?
         test.onChoose = { choice = $0.id }
         test.makeKeyAndOrderFront(nil)
-        guard let search = test.search else { fail("Missing filter") }
-        test.makeFirstResponder(search)
-        func send(_ code: UInt16) {
-            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-                timestamp: 0, windowNumber: test.windowNumber, context: nil, characters: "",
-                charactersIgnoringModifiers: "", isARepeat: false, keyCode: code) else { fail("No key") }
-            test.sendEvent(event)
+        try? await Task.sleep(for: .milliseconds(300))
+        guard test.model.hasFilter, let search = ControlProbe.rect("panel.filter", in: test),
+              let symbol = ControlProbe.rect("panel.magnifier", in: test)
+        else { fail("Missing magnifier or search control") }
+        guard let editor = test.firstResponder as? NSTextView else {
+            func describe(_ view: NSView) {
+                print(type(of: view), view.frame, view.acceptsFirstResponder)
+                view.subviews.forEach(describe)
+            }
+            describe(test.contentView!)
+            fail("Missing focused SwiftUI text field (\(String(describing: test.firstResponder)), key \(test.isKeyWindow))")
         }
-        send(125)
-        send(36)
+        send(125, to: test)
+        send(36, to: test)
         guard choice == 2 else { fail("Down/Return chose wrong item") }
-        send(126)
-        send(36)
+        send(126, to: test)
+        send(36, to: test)
         guard choice == 1 else { fail("Up/Return chose wrong item") }
-        guard let editor = search.currentEditor() as? NSTextView else { fail("Missing field editor") }
         let top = test.frame.maxY
-        let searchTop = test.frame.minY + search.frame.maxY
-        // Committed input drives the filter. Start composing the next word
-        // while the panel is shrinking. Marked text alone need not notify
-        // the field delegate until the input method commits the composition.
+        let searchTop = test.frame.minY + search.maxY
+        guard search.minX >= symbol.maxX + 5, search.width > 120,
+              ControlProbe.rect("panel.clear", in: test) == nil
+        else { fail("Search text must start after the magnifier, with no clear button yet") }
         let insertion = NSRange(location: NSNotFound, length: 0)
         editor.insertText("NO MATCH", replacementRange: insertion)
         editor.setMarkedText("あ", selectedRange: NSRange(location: 1, length: 0), replacementRange: insertion)
         let deadline = Date(timeIntervalSinceNow: 2)
-        while test.frame.height != 76, Date() < deadline {
+        while test.frame.height != 84, Date() < deadline {
             try? await Task.sleep(for: .milliseconds(25))
         }
-        guard test.frame.height == 76, test.frame.maxY == top,
-              test.frame.minY + search.frame.maxY == searchTop
-        else { fail("Typing did not resize below the search field (\(test.frame), \(search.frame))") }
-        guard editor.hasMarkedText(), search.currentEditor() === editor
+        guard test.frame.height == 84, test.frame.maxY == top,
+              let after = ControlProbe.rect("panel.filter", in: test),
+              abs(test.frame.minY + after.maxY - searchTop) <= 1
+        else { fail("Typing did not resize below the search field (\(test.frame), \(search), \(test.model.query))") }
+        guard editor.hasMarkedText(), test.firstResponder === editor
         else { fail("Filtering lost the field editor or its marked text") }
-        send(53)
+        send(53, to: test, characters: "\u{1b}")
         guard test.isVisible else { fail("Escape closed the panel during composition") }
         editor.unmarkText()
-        search.stringValue = "NO MATCH"
-        test.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: search))
         choice = nil
-        send(36)
+        send(36, to: test)
         guard choice == nil else { fail("Empty filter activated an item") }
-        send(53)
+        await click("panel.clear", in: test)
+        guard test.model.query.isEmpty, test.frame.height == 114, test.frame.maxY == top
+        else { fail("Clear did not restore the filtered panel") }
+        send(53, to: test)
         guard !test.isVisible else { fail("Escape failed to close panel") }
-        inline.performClick(nil)
-        guard controller.preferences.expansion.layout == .inline, controller.session.divider == .normal,
-              content.layoutDetails?.isHidden == true else { fail("Did not restore Inline") }
-        if !showsRestoreHint(content.view) { issues.append("Inline hint did not return") }
+        await select(.inline)
+        guard controller.preferences.expansion.layout == .inline, controller.session.divider == .normal
+        else { fail("Did not restore Inline") }
         NSStatusBar.system.removeStatusItem(fixture)
-        if !issues.isEmpty { fail(issues.joined(separator: "\n")) }
     }
 
     static func checkSelectionWarnings() {

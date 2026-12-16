@@ -66,6 +66,12 @@ enum MenuMark {
 @MainActor
 enum Application {
     static func main() {
+        if let preview = PanelPreview(environment: ProcessInfo.processInfo.environment) {
+            let app = NSApplication.shared
+            app.delegate = preview
+            withExtendedLifetime(preview) { app.run() }
+            return
+        }
         if Bundle.main.bundleURL.pathExtension == "app" {
             LegacyPreferences.migrate()
         }
@@ -76,12 +82,46 @@ enum Application {
     }
 }
 
-// Handle a plain Escape within the window even when no control owns focus.
-private final class AppWindow: NSWindow {
+final class AppWindow: NSWindow {
+    static func make(content: SettingsViewController) -> AppWindow {
+        let window = AppWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 500),
+                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                               backing: .buffered, defer: false)
+        window.titlebarAppearsTransparent = true
+        window.minSize = NSSize(width: 560, height: 420)
+        window.isReleasedWhenClosed = false
+        window.isRestorable = false
+        window.install(content)
+        window.center()
+        return window
+    }
+
+    func install(_ content: SettingsViewController) {
+        contentViewController = content
+        setContentSize(NSSize(width: 640, height: content.model.initialHeight))
+        content.model.window = self
+        fit(contentHeight: content.model.initialHeight)
+    }
+
+    // Keep the top edge stationary when possible. Reserve the actual title
+    // bar height and let the form scroll only when the display is too short.
+    func fit(contentHeight: CGFloat) {
+        guard !inLiveResize, !styleMask.contains(.fullScreen),
+              let screen = screen ?? NSScreen.main else { return }
+        let bounds = screen.visibleFrame
+        let chrome = frame.height - contentRect(forFrameRect: frame).height
+        let height = min(bounds.height, max(minSize.height, ceil(contentHeight + chrome)))
+        var target = frame
+        target.origin.y = min(max(frame.maxY - height, bounds.minY), bounds.maxY - height)
+        target.size.height = height
+        if target != frame { setFrame(target, display: isVisible) }
+    }
+
+    // Handle a plain Escape even when no control owns focus.
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, event.charactersIgnoringModifiers == "\u{1b}",
            event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]),
-           attachedSheet == nil, delegate is AppController {
+           attachedSheet == nil {
             performClose(nil)
             return
         }
@@ -102,7 +142,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
             if session.divider != oldValue.divider {
                 updateItems()
             }
-            if let content = settings?.window?.contentViewController as? SettingsViewController {
+            if session.page != nil, let content = settings?.window?.contentViewController as? SettingsViewController {
                 content.update(session: session)
             }
         }
@@ -245,13 +285,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         let windows = snapshot.map { hiddenWindows(on: screen, snapshot: $0) } ?? []
         foldForPanel(snapshot: snapshot)
         let bounds = screen.frame
-        let bar = max(NSStatusBar.system.thickness, screen.safeAreaInsets.top)
         // AppKit may report the button on a different display from its replica.
         let offset = button.flatMap { window in window.screen.map { $0.frame.maxX - window.frame.maxX } }
         let x = NSApp.currentEvent?.type == .leftMouseUp ? mouse.x : bounds.maxX - (offset ?? 8)
-        let anchor = CGPoint(x: x, y: bounds.maxY - bar - 6)
+        let anchor = ExpansionPanel.anchor(on: screen, x: x)
         let view = ExpansionPanel(options: preferences.expansion, windows: windows,
-                                  visible: screen.visibleFrame.insetBy(dx: 6, dy: 6), anchor: anchor,
+                                  visible: ExpansionPanel.available(on: screen), anchor: anchor,
                                   accessibility: accessibility)
         panel = view
         view.onClose = { [weak self] in self?.panel = nil }
@@ -416,23 +455,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         }
         if settings == nil {
             let content = SettingsViewController(app: self, preferences: preferences, session: session)
-            let window = AppWindow(contentViewController: content)
-            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-            window.minSize = NSSize(width: 540, height: 420)
-            window.setContentSize(NSSize(width: 580, height: 490))
-            window.isReleasedWhenClosed = false
-            window.isRestorable = false
+            let window = AppWindow.make(content: content)
             window.delegate = self
-            window.center()
             settings = NSWindowController(window: window)
             bindPreferences(to: content)
-        } else if let window = settings?.window {
+        } else if let window = settings?.window as? AppWindow {
             if window.contentViewController == nil {
                 let content = SettingsViewController(app: self, preferences: preferences, session: session)
-                window.contentViewController = content
-                window.setContentSize(NSSize(width: 580, height: 490))
+                window.install(content)
                 if let origin = savedWindowOrigin {
-                    window.setFrameOrigin(origin)
+                    var restored = window.frame
+                    restored.origin = origin
+                    window.setFrame(window.constrainFrameRect(restored, to: window.screen), display: false)
                 } else {
                     window.center()
                 }
@@ -466,7 +500,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
 
     private func bindPreferences(to content: SettingsViewController) {
         preferences.onChange = { [weak content] in
-            content?.refreshDynamicContent()
+            content?.model.objectWillChange.send()
         }
     }
 
@@ -507,6 +541,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
             DispatchQueue.main.async { [weak self, weak window] in
                 guard let self, let window, !window.isVisible, self.session.page == nil else { return }
                 window.contentViewController = nil
+                window.contentView = nil
             }
         }
         session.close()
@@ -524,7 +559,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     func applicationDidBecomeActive(_ notification: Notification) {
         if session.page == .settings {
             preferences.refreshLogin()
-            (settings?.window?.contentViewController as? SettingsViewController)?.refreshPermissions()
+            (settings?.window?.contentViewController as? SettingsViewController)?.model.refreshPermissions()
             if shortcutRefresh != nil {
                 preferences.updateSystemShortcuts(HotKeys.systemShortcuts())
             }
