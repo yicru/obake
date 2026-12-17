@@ -493,12 +493,12 @@ private struct LayoutChoice: View {
     // Three miniature menu bars. Only the position of the hidden items changes.
     private var diagram: some View {
         VStack(alignment: .trailing, spacing: 3) {
-            // Keep all four inline symbols clear of the centered camera housing.
-            HStack(spacing: 1) {
+            // A 43 pt group leaves 2.5 pt between the centered notch and the cloud.
+            HStack(spacing: 2) {
                 Spacer()
                 if layout == .inline { sampleIcons.controlIdentifier("diagram.inlineIcons") }
-                Image(systemName: "wifi")
-                Image(systemName: "battery.75percent")
+                menuSymbol("wifi", width: 9)
+                menuSymbol("battery.75percent", width: 11)
             }
             .padding(.horizontal, 4)
             .frame(height: 14)
@@ -533,11 +533,18 @@ private struct LayoutChoice: View {
     }
 
     private var sampleIcons: some View {
-        HStack(spacing: 2) {
-            Image(systemName: "cloud")
-            Image(systemName: "bell")
+        HStack(spacing: 3) {
+            menuSymbol("cloud", width: 9)
+            menuSymbol("bell", width: 7)
         }
         .foregroundStyle(Color.accentColor)
+    }
+
+    private func menuSymbol(_ symbol: String, width: CGFloat) -> some View {
+        Image(systemName: symbol)
+            .resizable()
+            .scaledToFit()
+            .frame(width: width, height: 7)
     }
 
     private func sampleItem(_ symbol: String, width: CGFloat) -> some View {

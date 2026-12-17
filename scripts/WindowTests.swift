@@ -299,9 +299,9 @@ enum WindowTests {
         guard let notch = ControlProbe.rect("diagram.notch.inline", in: settings),
               let icons = ControlProbe.rect("diagram.inlineIcons", in: settings),
               !notch.isEmpty, !icons.isEmpty else { fail("Missing inline menu bar diagram") }
-        // Measure the symbol frames, which include padding around the glyphs.
+        // The nominal 2.5 pt gap can round to 2 pt on a non-Retina display.
         let gap = icons.minX - notch.maxX
-        guard gap >= 1 else { fail("Inline symbols too close to the notch: \(gap) pt") }
+        guard gap >= 2 else { fail("Inline symbols too close to the notch: \(gap) pt") }
         print("Inline symbol frame clears the notch by \(gap) pt")
         controller.toggle()
         guard controller.panel == nil, controller.session.divider == .wide else { fail("Inline regression") }
