@@ -87,8 +87,8 @@
 "login.error" = "Couldn’t change the login item. %@";
 "panel.tip" = "Click to toggle the panel. Right-click for options.";
 "panel.unknown" = "Unidentified item %d";
-"panel.empty" = "No icons to the left of the divider on this display. Choose Show All to arrange them.";
-"panel.unavailable" = "Couldn’t read the menu bar on this display. Try again in a moment.";
+"panel.empty" = "No icons are hidden on this display.\nChoose Show All to check the divider.";
+"panel.unavailable" = "Couldn’t read the menu bar on this display.\nWait a moment, then choose Retry.";
 "panel.retry" = "Retry";
 "panel.filter" = "Filter by app name";
 "panel.noResults" = "No matching apps";

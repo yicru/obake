@@ -271,10 +271,23 @@ enum WindowTests {
                     sample.makeKeyAndOrderFront(nil)
                     try? await Task.sleep(for: .milliseconds(200))
                     let expected = String(localized: mode == .empty ? "panel.empty" : "panel.unavailable")
+                    guard sample.model.message == expected, expected.split(separator: "\n").count == 2,
+                          let message = ControlProbe.rect("panel.message", in: sample),
+                          message.height <= 40, message.minX >= 16, sample.frame.width - message.maxX >= 16,
+                          let retry = ControlProbe.rect("panel.retry", in: sample),
+                          let restore = ControlProbe.rect("panel.restore", in: sample),
+                          let primary = ControlProbe.rect("panel.primary", in: sample),
+                          primary == (mode == .empty ? restore : retry),
+                          (mode == .empty ? retry.maxX < restore.minX : restore.maxX < retry.minX)
+                    else { fail("Expected two balanced lines and the recommended action last for \(mode)") }
                     var retries = 0
+                    var restores = 0
                     sample.onRetry = { retries += 1 }
+                    sample.onRestore = { restores += 1 }
                     await click("panel.retry", in: sample)
-                    guard retries == 1, sample.model.message == expected else { fail("Incorrect retry guidance") }
+                    guard retries == 1, restores == 0 else { fail("Retry triggered the wrong action") }
+                    await click("panel.restore", in: sample)
+                    guard retries == 1, restores == 1 else { fail("Show All triggered the wrong action") }
                 }
             } else {
                 guard sample.model.items.count == 10, Set(sample.model.items.map(\.name)).count == 10,
