@@ -12,7 +12,7 @@
 
 - **区切り**　左クリックとホットキーを同じ処理に集め、通常幅と、接続画面の最大幅（上限 5,000 pt）を切り替える。8,192 pt の要求が実機で 5,002 pt に制限されたため、実測値を超えない 5,000 pt に下げた。OS や画面を問わず成立する上限とはみなさない。操作状態を維持するため実験用のタイマーを廃止した。
 - **通常幅に戻す条件**　既定方式の起動時、右クリックの「通常幅に戻す」、設定を開くとき、Finder からの再オープン、画面構成の変更通知、終了時。通常幅に戻しても元々画面幅に収まらない項目は残り得る。
-- **キーの変更**　6 組の修飾キーと英字 A〜Z から選ぶ。既定は ⌃⌥⌘M。通常のキーを RegisterEventHotKey で登録する。全キーの傍受・メディアキー用のイベントタップは使わない。新規登録に成功した場合だけ旧キーを解除し、新しいキーを保存する。登録エラー時は旧キーを残し、起動時に登録できなければ設定画面を開く。他アプリとの重複が登録エラーにならない場合があるため、設定画面には常に注意書きを出す。現在の登録 ID の押下だけを処理する。
+- **キーの変更**　6 組の修飾キーと英字 A〜Z から選ぶ。既定は ⌃⌥⌘M。通常のキーを RegisterEventHotKey で登録する。全キーの傍受・メディアキー用のイベントタップは使わない。新規登録に成功した場合だけ旧キーを解除し、新しいキーを保存する。登録エラー時は旧キーを残し、起動時に登録できなければ設定画面を開く。「ショートカット」が見えている間だけシステムのキー一覧を定期確認し、競合や登録エラーがあるときだけ警告と代替候補を表示する。現在の登録 ID の押下だけを処理する。
 - **設定**　[UserDefaults](https://developer.apple.com/documentation/foundation/userdefaults) に `Expansion`（方式とオプション）、`ToggleShortcut`、`HasSeenSetup`、旧設定の移行済みフラグを保存する。更新の設定は Sparkle が保存する。無効な保存値は既定のキーに戻す。区切り状態は保存せず、配置復元は従来と同じ `ManagerControl` と `ManagerDivider` の自動保存名で AppKit に任せる。
 - **ログイン時起動**　設定で明示的にオン・オフを押した場合だけ SMAppService の登録・解除を行う。設定を表示したとき、アプリがアクティブになったとき、変更後に [status](https://developer.apple.com/documentation/servicemanagement/smappservice/status-swift.property) を読み直す。未登録・有効・承認待ち・利用不可を区別し、単体バイナリでは操作を無効化する。
 
@@ -32,10 +32,10 @@
 
 | 場所 | 責務 |
 | --- | --- |
-| [Session](../Sources/MenuBarCore/Session.swift) | 区切り幅と案内・設定・復旧の遷移。初回の試行中だけ、閉じる、最小化、非アクティブ化でも戻す |
+| [Session](../Sources/MenuBarCore/Session.swift) | 区切り幅と選択中のペイン。「並べ方と復旧」を離れるとき、閉じるとき、試行中の非アクティブ化で通常幅に戻す |
 | [Shortcut](../Sources/MenuBarCore/Shortcut.swift) | 保存形式、登録の確定、現行 ID と押下・解放の照合 |
 | [Application](../macos/obake/Application.swift) | AppKit のメインスレッドで 2 個の NSStatusItem、NSMenu、ウインドウ、復旧経路を管理 |
-| [SettingsView](../macos/obake/SettingsView.swift) | SwiftUI で案内、試行、設定、復旧を1枚に表示。設定本体は標準のグループ化フォーム。[英語・日本語](../macos/obake/Resources)の共通キーを使う |
+| [SettingsView](../macos/obake/SettingsView.swift) | NavigationSplitView と標準のグループ化フォームで設定を5ペインに分ける。試行と復旧は「並べ方と復旧」にまとめる。[英語・日本語](../macos/obake/Resources)の共通キーを使う |
 | [ExpansionPanel](../macos/obake/ExpansionPanel.swift) | 透明な NSPanel が画面上の位置とキー入力を管理し、SwiftUI がメニューの形状と Liquid Glass を描く |
 | [PanelPreview](../macos/obake/PanelPreview.swift) | 撮影用の環境変数を指定したときだけ、通常のアプリデリゲートに代わってサンプルを表示 |
 | [HotKeys](../macos/obake/HotKeys.swift) | Carbon の公開 API で通常キーだけを登録。旧キー解放の失敗は再起動を案内 |
@@ -45,7 +45,7 @@
 
 ## 展開レイアウト
 
-既定はメニューバー。追加権限の確認・ウインドウ列挙・画像取得を行わない。仮想バーと縦リストでは既存の印とキーが [NSPanel](../macos/obake/ExpansionPanel.swift) を開閉する。配置・復旧の案内では従来どおり区切りを直接操作できる。設定や復旧を開くと通常幅に戻り、次にパネルを開くと折りたたむ。
+既定はメニューバー。「権限」を明示的に開いたときだけ許可状態を確認する。ウインドウ列挙・画像取得は行わない。仮想バーと縦リストでは既存の印とキーが [NSPanel](../macos/obake/ExpansionPanel.swift) を開閉する。配置・復旧の案内では従来どおり区切りを直接操作できる。設定や復旧を開くと通常幅に戻り、次にパネルを開くと折りたたむ。
 
 - **同定**　[StatusItems.swift](../macos/obake/StatusItems.swift) は `CGWindowListCopyWindowInfo(.optionAll, …)` で画面外も含めてステータスレベルのウインドウを列挙する。区切りと同じ高さ・行で左側にある他プロセスの項目を対象とする。画面ごとに折りたたみ前の ID と PID を保持し、退避後も座標が変わらない項目を照合する。複数画面で折りたたみ中に新規作成された ID は、区切りの実測幅の増分を戻した位置が対象画面に収まる場合だけ追加する。配置やアプリ名は永続化しない。macOS 26 では代理プロセスが表示することがあるため、アクセシビリティ許可時だけ各アプリの `AXExtrasMenuBar` の矩形と照合し、操作するアプリの PID を別に扱う。画面取得には表示側の ID と PID を使う。未許可時はパネルに許可の案内と「システム設定を開く…」「通常幅に戻す」だけを表示し、所有者の照合や画像取得は行わない。許可後も Control Center から実際のアプリを特定できない項目は、番号付きの「不明な項目」として表示する。公開 API ではウインドウ自体が列挙されない項目もある。
 - **表示**　`NSRunningApplication` から表示名とアイコンを取得する。画面収録の許可があれば、ScreenCaptureKit の `desktopIndependentWindow` で同じ ID・PID のウインドウだけを 1 回撮る。単色・透明・失敗時は代替アイコンを残す。リンク時に ScreenCaptureKit の遅延初期化を指定する。ストリームや更新タイマーは作らず、閉じたら取得タスクをキャンセルする。

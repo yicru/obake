@@ -66,9 +66,10 @@ let english = try strings("en")
 let japanese = try strings("ja")
 precondition(english["menu.updates"] == "Check for Updates…" && japanese["menu.updates"] == "アップデートを確認…")
 precondition(english["menu.restore"] == "Show All" && japanese["menu.restore"] == "通常幅に戻す")
-precondition(english["window.welcome"] == "Welcome to obake" && japanese["window.welcome"] == "obake へようこそ")
-precondition(english["window.settings"] == "obake Settings" && japanese["window.settings"] == "obake の設定")
-precondition(english["window.recovery"] == "Can’t See the Icon?" && japanese["window.recovery"] == "アイコンが見えないとき")
+precondition(english["settings.restore"] == "Show All Icons" && japanese["settings.restore"] == "すべてのアイコンを表示")
+for pane in ["expansion", "shortcut", "permissions", "arrange", "general"] {
+    precondition(english["pane.\(pane)"] != nil, "Missing settings pane \(pane)")
+}
 precondition(english.keys == japanese.keys)
 for (key, value) in english {
     let translation = japanese[key]!

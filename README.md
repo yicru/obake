@@ -45,10 +45,10 @@
 <p align="center"><em>Illustrated demo · The ghost becomes an outline when the icons are hidden.</em></p>
 
 1. **Arrange.** Hold <kbd>⌘</kbd> and drag a movable icon to the left of the vertical divider. Keep the ghost and your everyday icons on the right.
-2. **Try it.** In the welcome window, click **Try It**. obake widens its own divider, pushing the icons on the left out of view.
-3. **Bring them back.** Click **Show All and Finish**. From now on, click the ghost to toggle the group. There’s no timer.
+2. **Try it.** In **Arrange & Recovery**, click **Try Hiding Now**. obake widens its own divider, pushing the icons on the left out of view.
+3. **Bring them back.** Click **Show All Icons**. From now on, click the ghost to toggle the group. There’s no timer.
 
-Right-click or Control-click the ghost to open its menu. Choose **How to Arrange…** to repeat the walkthrough. In **Settings… → Expansion Layout**, keep the menu bar behavior or open hidden icons in a [floating bar or vertical list](docs/guide.md#choose-an-expansion-layout).
+Right-click or Control-click the ghost to open its menu. Choose **How to Arrange…** to repeat the walkthrough. In **Settings… → Expansion**, keep the menu bar behavior or open hidden icons in a [floating bar or vertical list](docs/guide.md#choose-an-expansion-layout).
 
 ## Install
 
@@ -58,7 +58,7 @@ Requires an **Apple silicon Mac running macOS 26**.
 
 Once the first release is available, download `obake-<version>-arm64.zip`, unzip it and move **obake.app** to Applications. Quit any [older copy](docs/guide.md#coming-from-the-rust-preview) first. Open obake and look for the ghost in the menu bar.
 
-Right-click the ghost and choose **Check for Updates…**. To check automatically, turn on **Automatically Check for Updates** in **Settings…**.
+Right-click the ghost and choose **Check for Updates…**. To check automatically, turn on **Automatically Check for Updates** in **Settings… → General**.
 
 ### Build from source
 
@@ -81,12 +81,12 @@ The first test run with the standalone tools downloads Sparkle, Swift Testing an
 | Action | Shortcut | Where |
 | --- | --- | --- |
 | Toggle icons | <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>M</kbd> | Global default |
-| End the trial | <kbd>Esc</kbd> | Welcome window |
+| End the trial | <kbd>Esc</kbd> | Arrange & Recovery |
 | Open Settings | <kbd>⌘</kbd> <kbd>,</kbd> | obake window |
 | Close the window | <kbd>⌘</kbd> <kbd>W</kbd> | obake window |
 | Quit obake | <kbd>⌘</kbd> <kbd>Q</kbd> | obake window |
 
-To change **Control + Option + Command + M**, right-click the ghost, choose **Settings…**, select modifiers and a letter, then click **Apply**. Letters follow the physical key positions on a US keyboard.
+To change **Control + Option + Command + M**, right-click the ghost, choose **Settings… → Shortcut**, select modifiers and a letter, then click **Apply**. Letters follow the physical key positions on a US keyboard.
 
 ## Privacy
 
@@ -94,7 +94,7 @@ The default **Menu Bar** layout needs no additional permissions. It [resizes its
 
 **Floating Bar** and **Vertical List** require Accessibility to list and open other apps’ menu items. Until you grant access, the panel offers **Open System Settings…** and **Show All**. Screen Recording is optional. When allowed, obake requests a still image of each matching status window while the panel is open. It uses app icons when images are unavailable and numbers items whose app it can’t identify. Images are never saved to disk or uploaded.
 
-The app saves your layout, panel options, shortcut and whether you’ve seen the welcome window in local preferences. AppKit remembers the positions of the ghost and divider. Update checks contact GitHub via [Sparkle](https://sparkle-project.org/). Automatic checks are off by default.
+The app saves your layout, panel options, shortcut and whether you’ve seen the arrangement guide in local preferences. AppKit remembers the positions of the ghost and divider. Update checks contact GitHub via [Sparkle](https://sparkle-project.org/). Automatic checks are off by default.
 
 ## FAQ & troubleshooting
 
@@ -115,14 +115,14 @@ The normal menu bar can still run out of space behind the camera housing. Switch
 <details>
 <summary><strong>Can obake open at login?</strong></summary>
 
-Quit obake, move **obake.app** to Applications and launch it from there. Turn on **Open at Login** in **Settings…**. macOS may [ask for approval](docs/guide.md#open-at-login). Login items may be unavailable with an ad hoc signature.
+Quit obake, move **obake.app** to Applications and launch it from there. Turn on **Open at Login** in **Settings… → General**. macOS may [ask for approval](docs/guide.md#open-at-login). Login items may be unavailable with an ad hoc signature.
 
 </details>
 
 <details>
 <summary><strong>Why did the shortcut stop working in obake or another app?</strong></summary>
 
-Right-click the ghost and choose **Settings…**, or reopen the same **obake.app** in Finder. Press the registered shortcut. **Last received** updates only when obake gets the key press.
+Right-click the ghost and choose **Settings… → Shortcut**, or reopen the same **obake.app** in Finder. Press the registered shortcut. **Last received** updates only when obake gets the key press.
 
 Settings warns about matching macOS shortcuts and registration errors. If a change fails, obake keeps the previous registration. Another app can still take the same shortcut without a warning. [Select a different combination](docs/guide.md#change-the-keyboard-shortcut), click **Apply** and test both apps. **Reset to Default** selects ⌃⌥⌘M.
 

@@ -283,6 +283,21 @@ mod tests {
     }
 
     #[test]
+    fn reset_after_a_conflict_keeps_the_active_key_until_registration_succeeds() {
+        let mut keys = Shortcuts::default();
+        let alternative = Shortcut::from_saved("Ctrl+Alt+Cmd+O").unwrap();
+        let default = Shortcut::default();
+        keys.change(alternative, |_| Ok::<_, ()>(())).unwrap();
+        assert_eq!(keys.change(default, |_| Err("busy")), Err("busy"));
+        assert_eq!(keys.active(), Some(alternative));
+        assert_eq!(
+            keys.change(default, |_| Ok::<_, ()>(())),
+            Ok(Some(alternative))
+        );
+        assert_eq!(keys.active(), Some(default));
+    }
+
+    #[test]
     fn compact_memory_layout() {
         assert_eq!(std::mem::size_of::<Shortcut>(), 2);
         assert_eq!(std::mem::size_of::<Option<Shortcut>>(), 2);

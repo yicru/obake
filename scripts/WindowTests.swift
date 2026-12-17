@@ -50,65 +50,103 @@ enum WindowTests {
         ExpansionPreferences().save(to: .standard)
         Task { @MainActor in
             guard let controller = NSApp.delegate as? AppController else { fail("Missing delegate") }
-            let window = await frontWindow("window.welcome", controller)
+            let window = await frontWindow("pane.arrange", controller)
             guard NSApp.mainMenu != nil else { fail("Missing mainMenu at launch") }
             guard MenuMark.normal.representations.allSatisfy({ $0 is NSBitmapImageRep }),
                   MenuMark.folded.representations.allSatisfy({ $0 is NSBitmapImageRep })
             else { fail("MenuMark icons must be pre-rasterized NSBitmapImageReps") }
-            guard let content = window.contentViewController as? SettingsViewController else {
-                fail("Missing SwiftUI content")
-            }
-            send(36, to: window, characters: "\r")
-            try? await Task.sleep(for: .milliseconds(150))
-            guard controller.session.page == .trial else { fail("Return did not start the trial") }
-            checkTitle(window, "window.welcome")
-            guard content.model.trialTitle == String(localized: "trial.question") else {
-                fail("Missing trial question")
-            }
-            controller.applicationDidResignActive(Notification(name: NSApplication.didResignActiveNotification))
-            guard controller.session.divider == .normal,
-                  content.model.trialTitle == String(localized: "trial.restored")
-            else { fail("Trial question did not follow the divider") }
-            controller.openRecovery()
-            checkTitle(window, "window.recovery")
-            controller.openPreferences()
-            checkTitle(window, "window.settings")
-            guard controller.preferences.updatesIfLoaded == nil else {
-                fail("Sparkle updater was loaded when automatic checks are off")
-            }
-            checkApply(controller.preferences)
-            checkSelectionWarnings()
-            await checkLiveShortcutRefresh(controller, window)
-            await checkLayouts(controller, content)
+            weak var original = window.contentViewController as? SettingsViewController
+            weak var originalModel = original?.model
+            guard original != nil else { fail("Missing SwiftUI content") }
+            await checkSettings(controller, window, original!)
             controller.openGuide()
-            checkTitle(window, "window.welcome")
-            controller.beginTrial()
+            controller.toggle()
             guard let escape = NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
                 windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
                 charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53
             ) else { fail("Cannot construct Escape event") }
             window.sendEvent(escape)
-            guard !window.isVisible, controller.session.page == nil, controller.session.divider == .normal
+            guard !window.isVisible, controller.session.pane == nil, controller.session.divider == .normal
             else { fail("Escape did not close and restore the trial") }
 
-            try? await Task.sleep(for: .milliseconds(100))
-            guard window.contentViewController == nil, controller.preferences.onChange == nil
-            else { fail("Closed settings retained the view or its preference subscription") }
+            let deadline = Date(timeIntervalSinceNow: 3)
+            repeat {
+                try? await Task.sleep(for: .milliseconds(50))
+            } while (original != nil || originalModel != nil) && Date() < deadline
+            guard window.contentViewController == nil, original == nil, originalModel == nil,
+                  window.toolbar == nil, controller.preferences.onChange == nil, controller.shortcutRefresh == nil
+            else { fail("Closed settings retained the view, model, toolbar, timer or subscription") }
             let reopen = Process()
             reopen.executableURL = URL(fileURLWithPath: "/usr/bin/open")
             reopen.arguments = [Bundle.main.bundlePath]
             do { try reopen.run() } catch { fail("Reopen failed \(error)") }
-            let reopened = await frontWindow("window.settings", controller)
+            let reopened = await frontWindow("pane.expansion", controller)
             guard window === reopened else { fail("Reopen created a second window") }
             guard reopened.contentViewController is SettingsViewController else {
                 fail("Reopen did not reattach SwiftUI content")
             }
+            await click("sidebar.shortcut", in: reopened)
+            guard controller.shortcutRefresh != nil else { fail("Missing shortcut timer on reopen") }
+            reopened.performClose(nil)
+            guard controller.shortcutRefresh == nil else { fail("Timer survived close") }
             print("Window tests passed")
             fflush(stdout)
             NSApp.terminate(nil)
         }
         Application.main()
+    }
+
+    static func checkSettings(_ controller: AppController, _ window: NSWindow, _ content: SettingsViewController) async {
+        guard content.model.pane == .arrange, controller.shortcutRefresh == nil,
+              !window.styleMask.contains(.resizable), !window.styleMask.contains(.miniaturizable)
+        else { fail("Expected first run to open Arrange & Recovery in a fixed window") }
+        let frame = window.frame
+        send(36, to: window, characters: "\r")
+        try? await Task.sleep(for: .milliseconds(200))
+        guard content.model.pane == .arrange, content.model.folded else { fail("Return did not start the trial") }
+        controller.applicationDidResignActive(Notification(name: NSApplication.didResignActiveNotification))
+        try? await Task.sleep(for: .milliseconds(150))
+        guard !content.model.folded else { fail("Trial survived deactivation") }
+        await click("guide.try", in: window)
+        guard content.model.folded else { fail("Trial button did not fold") }
+        await click("guide.restore", in: window)
+        guard !content.model.folded else { fail("Restore button did not restore") }
+        controller.openRecovery()
+        guard content.model.pane == .arrange else { fail("Recovery left the arrangement pane") }
+        controller.openPreferences()
+        guard content.model.pane == .expansion else { fail("Expected Expansion") }
+
+        await click("sidebar.general", in: window)
+        checkTitle(window, "pane.general")
+        guard ControlProbe.rect("settings.updates", in: window) != nil,
+              ControlProbe.rect("settings.check", in: window) != nil, controller.preferences.updatesIfLoaded == nil
+        else { fail("Missing General controls or eager Sparkle startup") }
+        await click("sidebar.permissions", in: window)
+        guard content.model.permissions.count == 2, !content.model.needsAccess,
+              ControlProbe.rect("permissions.accessibility", in: window) != nil,
+              ControlProbe.rect("permissions.recording", in: window) != nil
+        else { fail("Missing permission controls or unnecessary Inline warning") }
+        await click("sidebar.shortcut", in: window)
+        checkApply(controller.preferences)
+        checkSelectionWarnings()
+        await checkLiveShortcutRefresh(controller, window)
+        let preferences = controller.preferences
+        preferences.updateSystemShortcuts([Shortcut()])
+        try? await Task.sleep(for: .milliseconds(150))
+        guard ControlProbe.rect("shortcut.suggestion", in: window) != nil,
+              ControlProbe.rect("shortcut.keyboardSettings", in: window) != nil
+        else { fail("Missing conflict actions") }
+        preferences.updateSystemShortcuts([])
+        try? await Task.sleep(for: .milliseconds(150))
+        guard ControlProbe.rect("shortcut.suggestion", in: window) == nil,
+              ControlProbe.rect("shortcut.keyboardSettings", in: window) == nil,
+              ControlProbe.rect("shortcut.test", in: window) != nil
+        else { fail("Conflict actions visible without a conflict or missing test row") }
+        await click("sidebar.expansion", in: window)
+        guard controller.shortcutRefresh == nil, window.frame == frame
+        else { fail("Timer survived pane switch or frame changed") }
+        await checkLayouts(controller, content)
     }
 
     static func checkGlass(_ panel: ExpansionPanel) {
@@ -157,12 +195,14 @@ enum WindowTests {
         for mode in PanelPreview.Mode.allCases {
             guard let preview = PanelPreview(environment: ["OBAKE_PREVIEW_PANEL": mode.rawValue])
             else { fail("No preview for \(mode)") }
-            if let layout = mode.settingsLayout {
-                var session = Session()
-                session.show(.settings)
-                let model = SettingsModel(app: nil, preferences: Preferences(), session: session, preview: layout)
-                guard model.options.layout == layout, model.permissions.isEmpty == (layout == .inline)
-                else { fail("Wrong settings preview") }
+            if let pane = mode.settingsPane {
+                let content = preview.makeSettings()
+                let model = content.model
+                guard model.options.layout == mode.settingsLayout, model.pane == pane,
+                      model.permissions.isEmpty == model.inline, model.needsAccess == (mode == .permissions),
+                      (model.preferences.systemConflict != nil) == (mode == .conflict),
+                      model.preferences.updatesIfLoaded == nil, model.preferences.active == nil
+                else { fail("Wrong settings preview for \(mode)") }
                 continue
             }
             let sample = preview.makePanel(visible: visible, anchor: anchor)
@@ -233,47 +273,24 @@ enum WindowTests {
     }
 
     static func checkLayouts(_ controller: AppController, _ content: SettingsViewController) async {
-        func checkForm(_ window: NSWindow) async {
-            guard let bounds = window.screen?.visibleFrame else { fail("Missing settings display") }
-            // Form can replace its row hosts asynchronously after collapsing
-            // a section. Wait for the final row and the footer to settle.
-            let deadline = Date(timeIntervalSinceNow: 2)
-            let layout = content.model.options.layout
-            var details = ""
-            repeat {
-                let updates = ControlProbe.rect("settings.updates", in: window)
-                let footer = ControlProbe.rect("settings.footer", in: window)
-                details = "\(layout) frame=\(window.frame) screen=\(bounds) updates=\(String(describing: updates)) footer=\(String(describing: footer))"
-                let onScreen = window.frame.minY >= bounds.minY - 1 && window.frame.maxY <= bounds.maxY + 1
-                if onScreen {
-                    if window.frame.height >= bounds.height - 1 {
-                        print("Display-limited settings: \(details)")
-                        return
-                    }
-                    if let updates, let footer, updates.minY >= footer.maxY, updates.minY - footer.maxY < 80 {
-                        print("Fitted settings: \(details)")
-                        return
-                    }
-                }
-                try? await Task.sleep(for: .milliseconds(50))
-            } while Date() < deadline
-            fail("Settings must fit the Updates row above the footer: \(details)")
-        }
+        guard let settings = content.view.window else { fail("Missing settings window") }
+        let frame = settings.frame
         func select(_ layout: ExpansionLayout) async {
-            guard let window = content.view.window else { fail("Missing settings window") }
-            window.makeKeyAndOrderFront(nil)
-            await click("layout." + layout.rawValue, in: window)
+            settings.makeKeyAndOrderFront(nil)
+            await click("layout." + layout.rawValue, in: settings)
             guard content.model.options.layout == layout,
                   content.model.permissions.isEmpty == (layout == .inline),
-                  (ControlProbe.rect("settings.restoreHint", in: window) != nil) == (layout == .inline)
-            else { fail("Incorrect controls for \(layout)") }
-            await checkForm(window)
+                  (ControlProbe.rect("layout.close", in: settings) != nil) == (layout != .inline),
+                  (ControlProbe.rect("layout.tooltips", in: settings) != nil) == (layout == .bar),
+                  (ControlProbe.rect("layout.filter", in: settings) != nil) == (layout == .list),
+                  (ControlProbe.rect("layout.permissions", in: settings) != nil) == (layout != .inline),
+                  settings.frame == frame
+            else { fail("Incorrect controls or window size for \(layout) at \(settings.frame)") }
         }
         await checkPanelContent()
         guard content.model.inline, content.model.permissions.isEmpty,
-              content.view.window?.titlebarAppearsTransparent == true
-        else { fail("Expected Inline default and a transparent title bar") }
-        await checkForm(content.view.window!)
+              frame.width == AppWindow.settingsSize.width, frame.height <= AppWindow.settingsSize.height
+        else { fail("Expected Inline and stable settings size at \(frame)") }
         controller.toggle()
         guard controller.panel == nil, controller.session.divider == .wide else { fail("Inline regression") }
         controller.toggle()
@@ -389,6 +406,16 @@ enum WindowTests {
         else { fail("Clear did not restore the filtered panel") }
         send(53, to: test)
         guard !test.isVisible else { fail("Escape failed to close panel") }
+        settings.makeKeyAndOrderFront(nil)
+        await click("layout.permissions", in: settings)
+        guard controller.session.pane == .permissions, controller.session.divider == .wide
+        else { fail("Permission summary did not navigate or changed the divider") }
+        await click("sidebar.arrange", in: settings)
+        guard controller.session.divider == .normal else { fail("Arrangement did not restore") }
+        await click("guide.try", in: settings)
+        guard controller.session.divider == .wide, controller.panel == nil else { fail("Trial opened the panel") }
+        await click("sidebar.expansion", in: settings)
+        guard controller.session.divider == .normal else { fail("Leaving the trial did not restore") }
         await select(.inline)
         guard controller.preferences.expansion.layout == .inline, controller.session.divider == .normal
         else { fail("Did not restore Inline") }
@@ -431,7 +458,7 @@ enum WindowTests {
             while preferences.systemShortcuts != actual, Date() < deadline {
                 try? await Task.sleep(for: .milliseconds(50))
             }
-            guard NSApp.isActive, window.isKeyWindow, controller.session.page == .settings,
+            guard NSApp.isActive, window.isKeyWindow, controller.session.pane == .shortcut,
                   preferences.systemShortcuts == actual,
                   (preferences.systemConflict != nil) == actual.contains(selection)
             else { fail("System warning did not refresh while Settings stayed in front") }
@@ -464,7 +491,8 @@ enum WindowTests {
         repeat {
             try? await Task.sleep(for: .milliseconds(25))
             if NSApp.isActive, let window = NSApp.keyWindow,
-               window.isVisible, window.isKeyWindow, window.delegate === controller {
+               window.isVisible, window.isKeyWindow, window.delegate === controller,
+               window.title == String(localized: title) {
                 checkTitle(window, title)
                 return window
             }

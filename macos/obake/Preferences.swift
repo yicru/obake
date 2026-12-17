@@ -84,6 +84,11 @@ final class Preferences {
         return _updates
     }
 
+    func checkForUpdates(_ sender: Any? = nil) {
+        guard let updates, updates.updater.canCheckForUpdates else { return }
+        updates.checkForUpdates(sender)
+    }
+
     var automaticUpdateChecksEnabled: Bool {
         get {
             guard bundled else { return false }
@@ -174,6 +179,14 @@ final class Preferences {
     }
 
     func resetSelection() { select(Shortcut()) }
+
+    func useSuggestion(_ shortcut: Shortcut) {
+        // A system shortcut may have become enabled since the last refresh.
+        updateSystemShortcuts(HotKeys.systemShortcuts())
+        guard shortcut == suggestion else { return }
+        select(shortcut)
+        apply(refreshSystemShortcuts: false)
+    }
 
     func apply() {
         apply(refreshSystemShortcuts: true)

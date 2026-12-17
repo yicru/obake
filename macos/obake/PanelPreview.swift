@@ -9,12 +9,25 @@ final class PanelPreview: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case list, filter = "list-filter", bar, permission, empty
         case inlineSettings = "settings-mode1", barSettings = "settings-mode2", listSettings = "settings-mode3"
 
-        var settingsLayout: ExpansionLayout? {
+        case permissions = "settings-permissions", arrange = "settings-arrange"
+        case shortcut = "settings-shortcut", conflict = "settings-shortcut-conflict", general = "settings-general"
+
+        var settingsPane: Session.Pane? {
             switch self {
-            case .inlineSettings: .inline
-            case .barSettings: .bar
-            case .listSettings: .list
+            case .inlineSettings, .barSettings, .listSettings: .expansion
+            case .permissions: .permissions
+            case .arrange: .arrange
+            case .shortcut, .conflict: .shortcut
+            case .general: .general
             default: nil
+            }
+        }
+
+        var settingsLayout: ExpansionLayout {
+            switch self {
+            case .barSettings: .bar
+            case .listSettings, .permissions: .list
+            default: .inline
             }
         }
     }
@@ -36,16 +49,8 @@ final class PanelPreview: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
         default: break
         }
-        if let layout = mode.settingsLayout {
-            var session = Session()
-            session.show(.settings)
-            let preferences = Preferences()
-            preferences.resetSelection()
-            let content = SettingsViewController(app: nil, preferences: preferences, session: session, preview: layout)
-            preferences.onChange = { [weak content] in content?.model.objectWillChange.send() }
-            let settings = AppWindow.make(content: content)
-            settings.title = String(localized: "window.settings")
-            window = settings
+        if mode.settingsPane != nil {
+            window = AppWindow.make(content: makeSettings())
         } else if let screen = NSScreen.screens.first {
             let visible = ExpansionPanel.available(on: screen)
             let anchor = ExpansionPanel.anchor(on: screen, x: visible.maxX - 96)
@@ -58,6 +63,18 @@ final class PanelPreview: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Bypass present(), which would try to resolve and capture live items.
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
+    }
+
+    func makeSettings() -> SettingsViewController {
+        var session = Session()
+        session.show(mode.settingsPane ?? .expansion)
+        let preferences = Preferences()
+        preferences.resetSelection()
+        preferences.updateSystemShortcuts(mode == .conflict ? [Shortcut()] : [])
+        let content = SettingsViewController(app: nil, preferences: preferences, session: session,
+                                             preview: mode.settingsLayout)
+        preferences.onChange = { [weak content] in content?.model.objectWillChange.send() }
+        return content
     }
 
     func makePanel(visible: CGRect, anchor: CGPoint) -> ExpansionPanel {
