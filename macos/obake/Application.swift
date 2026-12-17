@@ -148,7 +148,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     var panelSnapshot: () -> [StatusWindow]? = {
         PanelPermission.accessibility.granted ? StatusWindow.read() : nil
     }
-    private var panelRetry: Task<Void, Never>?
+    private var panelItems: PanelItemCache?
+    private var pendingPanel: Task<Void, Never>?
     private var deferredFold: Task<Void, Never>?
     private var fold: StatusWindow.Fold?
     private var beforeFolding: [(display: CGRect, items: [StatusWindow])] = []
@@ -267,7 +268,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
             session.toggle()
             return
         }
-        if panel != nil || panelRetry != nil {
+        if panel != nil || pendingPanel != nil {
             closePanel()
             return
         }
@@ -290,6 +291,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         deferredFold = nil
         let snapshot = panelSnapshot()
         let accessibility = snapshot != nil
+        let cache = panelItems ?? PanelItemCache()
+        panelItems = accessibility ? cache : nil
+        cache.reconcile(snapshot ?? [])
         let result = snapshot.map { scan(on: screen, snapshot: $0) }
         let windows = result?.items ?? []
         let empty = result?.emptyDivider
@@ -299,17 +303,30 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
             foldForPanel(snapshot: snapshot)
         }
         if accessibility, windows.isEmpty, attempt < 2 {
-            panelRetry = Task { [weak self] in
+            pendingPanel = Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(attempt == 0 ? 80 : 140))
                 guard !Task.isCancelled, let self else { return }
-                panelRetry = nil
+                pendingPanel = nil
                 guard NSScreen.screens.contains(screen) else { return }
                 openPanel(on: screen, anchor: anchor, attempt: attempt + 1, previousEmpty: empty)
             }
             return
         }
         let unavailable = accessibility && windows.isEmpty && (empty == nil || empty != previousEmpty)
-        let view = ExpansionPanel(options: preferences.expansion, windows: windows,
+        pendingPanel = cache.prepare(windows) { [weak self] items in
+            guard let self else { return }
+            pendingPanel = nil
+            guard NSScreen.screens.contains(screen) else { return }
+            presentPanel(items, cache: cache, on: screen, anchor: anchor,
+                         accessibility: accessibility, unavailable: unavailable)
+        }
+    }
+
+    private func presentPanel(_ items: [PanelItem], cache: PanelItemCache, on screen: NSScreen, anchor: CGPoint,
+                              accessibility: Bool, unavailable: Bool) {
+        let plan = cache.snapshots(for: items.map(\.window),
+                                   permitted: !items.isEmpty && PanelPermission.recording.granted)
+        let view = ExpansionPanel(options: preferences.expansion, items: items, snapshots: plan.images,
                                   visible: ExpansionPanel.available(on: screen), anchor: anchor,
                                   accessibility: accessibility, unavailable: unavailable)
         panel = view
@@ -329,7 +346,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         }
         let display = quartzRect(screen.frame)
         view.onChoose = { [weak self] in self?.activate($0, on: display) }
-        view.present()
+        view.present(cache: cache, capture: plan.missing)
     }
 
     private func foldForPanel(snapshot: [StatusWindow]? = nil) {
@@ -439,8 +456,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     }
 
     private func closePanel() {
-        panelRetry?.cancel()
-        panelRetry = nil
+        pendingPanel?.cancel()
+        pendingPanel = nil
         panel?.close()
     }
 
@@ -452,6 +469,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         activation = nil
         beforeFolding = []
         fold = nil
+        panelItems = nil
     }
 
     /// Request only the width of the widest connected screen (capped at 5,000 pt)
@@ -590,7 +608,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
 
     func windowDidChangeOcclusionState(_ notification: Notification) { updateShortcutRefresh() }
     func windowWillClose(_ notification: Notification) {
-        if panelRetry != nil { closePanel() }
+        if pendingPanel != nil { closePanel() }
         stopShortcutRefresh()
         preferences.onChange = nil
         if let window = settings?.window {
