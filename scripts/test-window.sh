@@ -15,9 +15,15 @@ swiftc -parse-as-library -D WINDOW_TEST -target arm64-apple-macosx26.0 \
     -I "$bin/Modules" "$bin"/MenuBarCore.build/*.o macos/obake/*.swift scripts/WindowTests.swift \
     -o "$app/Contents/MacOS/obake"
 codesign --force --sign - "$app"
-# Start with an ordinary Finder window in front, as in the manual test.
-open -a Finder "$work"
-open -W --stdout "$work/result.log" --stderr "$work/stderr.log" "$app"
-cat "$work/result.log"
-# open reports launch success, independently of the exit status of the app.
-grep -Fxq "Window tests passed" "$work/result.log" || { cat "$work/stderr.log"; exit 1; }
+# Exercise the actual localized sidebar labels and permission warning in both languages.
+for language in en ja; do
+    open -a Finder "$work"
+    log="$work/result-$language.log"
+    open -W --stdout "$log" --stderr "$work/stderr-$language.log" "$app" --args -AppleLanguages "($language)"
+    cat "$log"
+    # open reports launch success, independently of the exit status of the app.
+    if ! grep -Fxq "Sidebar layout passed ($language)" "$log" || ! grep -Fxq "Window tests passed" "$log"; then
+        cat "$work/stderr-$language.log"
+        exit 1
+    fi
+done

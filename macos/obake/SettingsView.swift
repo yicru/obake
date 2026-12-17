@@ -129,12 +129,19 @@ struct SettingsView: View {
             )) {
                 ForEach(Session.Pane.allCases, id: \.self) { pane in
                     HStack {
-                        Label(pane.title, systemImage: pane.symbol)
+                        Label {
+                            Text(pane.title)
+                                .fixedSize()
+                                .controlIdentifier("sidebar.title." + pane.rawValue)
+                        } icon: {
+                            Image(systemName: pane.symbol)
+                        }
                         if pane == .permissions && model.needsAccess {
                             Spacer()
                             Image(systemName: "exclamationmark.circle.fill")
                                 .foregroundStyle(model.pane == pane && appearsActive ? Color.white : Color.orange)
                                 .accessibilityLabel(Text("permissions.required"))
+                                .controlIdentifier("sidebar.warning")
                         }
                     }
                     .accessibilityElement(children: .combine)
@@ -143,8 +150,10 @@ struct SettingsView: View {
                 }
             }
             .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(210)
+            .controlIdentifier("settings.sidebar")
+            .frame(minWidth: 212)
             .toolbar(removing: .sidebarToggle)
+            .navigationSplitViewColumnWidth(min: 212, ideal: 216, max: 224)
         } detail: {
             Form {
                 switch model.pane {
@@ -159,15 +168,21 @@ struct SettingsView: View {
             .toggleStyle(.switch)
             .id(model.pane)
             .navigationTitle(model.pane.title)
+            // An empty toolbar moves the Tahoe sidebar below the window buttons.
             .toolbar {
-                if model.pane == .expansion {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("layout.try", systemImage: "play.fill") { app?.toggle() }
-                            .help("layout.tryHelp")
-                    }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("layout.try", systemImage: "play.fill") { app?.toggle() }
+                        .help(tryHelp)
                 }
             }
         }
+    }
+
+    private var tryHelp: LocalizedStringKey {
+        if model.pane == .arrange {
+            return model.folded ? "settings.restore" : "guide.try"
+        }
+        return "layout.tryHelp"
     }
 
     @ViewBuilder private var expansion: some View {
@@ -390,6 +405,7 @@ struct SettingsView: View {
             HStack(spacing: 12) {
                 Image(nsImage: NSApp.applicationIconImage)
                     .resizable().frame(width: 52, height: 52)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading) {
                     Text(verbatim: "obake").font(.headline)

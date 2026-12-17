@@ -191,6 +191,54 @@ enum WindowTests {
         window.sendEvent(event)
     }
 
+    private struct SettingsGeometry: Equatable {
+        let sidebar: NSRect
+        let firstRowY: CGFloat
+        let contentLayout: NSRect
+        let closeButton: NSRect
+    }
+
+    // Use the denied-access preview to exercise the longest Permissions row
+    // independently of the runner's privacy settings.
+    private static func checkSidebar(_ content: SettingsViewController) async {
+        let window = AppWindow.make(content: content)
+        defer { window.close() }
+        window.makeKeyAndOrderFront(nil)
+        try? await Task.sleep(for: .milliseconds(250))
+        var baseline: SettingsGeometry?
+        for pane in Session.Pane.allCases {
+            await click("sidebar." + pane.rawValue, in: window)
+            guard content.model.pane == pane, let toolbar = window.toolbar, toolbar.isVisible,
+                  !toolbar.items.isEmpty, !toolbar.items.contains(where: { $0.itemIdentifier == .toggleSidebar }),
+                  let close = window.standardWindowButton(.closeButton),
+                  let sidebar = ControlProbe.rect("settings.sidebar", in: window),
+                  let first = ControlProbe.rect("sidebar.expansion", in: window)
+            else { fail("Missing toolbar or sidebar on \(pane)") }
+            let geometry = SettingsGeometry(sidebar: sidebar, firstRowY: first.midY,
+                                            contentLayout: window.contentLayoutRect,
+                                            closeButton: close.convert(close.bounds, to: nil))
+            print("Settings \(pane): \(geometry)")
+            guard sidebar.width >= 212, sidebar.minX >= 0, sidebar.maxX < window.frame.width / 2
+            else { fail("Unexpected sidebar width or position: \(sidebar)") }
+            if let baseline, geometry != baseline { fail("Settings chrome shifted on \(pane)") }
+            baseline = geometry
+
+            // The title probes measure the single-line, uncompressed Text.
+            // Require the entire label to fit, including alongside the badge.
+            for row in Session.Pane.allCases {
+                guard let title = ControlProbe.rect("sidebar.title." + row.rawValue, in: window),
+                      !title.isEmpty, sidebar.contains(title)
+                else { fail("Clipped sidebar title for \(row) on \(pane)") }
+                if row == .permissions && pane == .permissions {
+                    guard let warning = ControlProbe.rect("sidebar.warning", in: window),
+                          sidebar.contains(warning), warning.minX > title.maxX
+                    else { fail("Permissions warning overlaps the title or sidebar edge") }
+                }
+            }
+        }
+        print("Sidebar layout passed (\(Bundle.main.preferredLocalizations.first ?? "unknown"))")
+    }
+
     static func checkPanelContent() async {
         guard PanelPreview(environment: [:]) == nil,
               PanelPreview(environment: ["OBAKE_PREVIEW_PANEL": "invalid"]) == nil
@@ -208,6 +256,7 @@ enum WindowTests {
                       (model.preferences.systemConflict != nil) == (mode == .conflict),
                       model.preferences.updatesIfLoaded == nil, model.preferences.active == nil
                 else { fail("Wrong settings preview for \(mode)") }
+                if mode == .permissions { await checkSidebar(content) }
                 continue
             }
             let sample = preview.makePanel(visible: visible, anchor: anchor)
