@@ -70,6 +70,11 @@ jobs:
       - name: Exercise the accessory window in the runner session
         timeout-minutes: 3
         run: ./scripts/test-window.sh
+      - name: Smoke-test the three guidance previews in both appearances
+        timeout-minutes: 3
+        run: |
+          ./scripts/preview-panels.sh --guidance en
+          ./scripts/preview-panels.sh --guidance ja
 
   macos:
     runs-on: macos-26
