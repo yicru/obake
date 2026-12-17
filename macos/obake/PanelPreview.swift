@@ -6,7 +6,7 @@ import MenuBarCore
 @MainActor
 final class PanelPreview: NSObject, NSApplicationDelegate, NSWindowDelegate {
     enum Mode: String, CaseIterable {
-        case list, filter = "list-filter", bar, permission, empty
+        case list, filter = "list-filter", bar, permission, empty, unavailable
         case inlineSettings = "settings-mode1", barSettings = "settings-mode2", listSettings = "settings-mode3"
 
         case permissions = "settings-permissions", arrange = "settings-arrange"
@@ -82,9 +82,9 @@ final class PanelPreview: NSObject, NSApplicationDelegate, NSWindowDelegate {
         options.layout = mode == .bar ? .bar : .list
         options.showFilter = mode == .filter
         options.closeOnBlur = false
-        let items = mode == .permission || mode == .empty ? [] : Self.samples()
+        let items = mode == .permission || mode == .empty || mode == .unavailable ? [] : Self.samples()
         return ExpansionPanel(options: options, items: items, visible: visible, anchor: anchor,
-                              accessibility: mode != .permission)
+                              accessibility: mode != .permission, unavailable: mode == .unavailable)
     }
 
     static func samples() -> [PanelItem] {

@@ -65,6 +65,7 @@ class GlassPanel: NSPanel {
 final class PanelModel: ObservableObject {
     let options: ExpansionPreferences
     let accessibility: Bool
+    let unavailable: Bool
     @Published var items: [PanelItem]
     @Published var snapshots: [CGWindowID: NSImage] = [:]
     @Published var selection: ItemSelection
@@ -80,12 +81,16 @@ final class PanelModel: ObservableObject {
     weak var panel: ExpansionPanel?
 
     var hasFilter: Bool { !items.isEmpty && options.layout == .list && options.showFilter }
-    var message: String { String(localized: accessibility ? "panel.empty" : "layout.axMissing") }
+    var message: String {
+        guard accessibility else { return String(localized: "layout.axMissing") }
+        return String(localized: unavailable ? "panel.unavailable" : "panel.empty")
+    }
     var settingsTitle: String { String(localized: accessibility ? "menu.settings" : "login.systemSettings") }
 
-    init(options: ExpansionPreferences, items: [PanelItem], accessibility: Bool) {
+    init(options: ExpansionPreferences, items: [PanelItem], accessibility: Bool, unavailable: Bool) {
         self.options = options
         self.accessibility = accessibility
+        self.unavailable = unavailable
         let visibleItems = accessibility ? items : []
         self.items = visibleItems
         selection = ItemSelection(visibleItems.map(\.name))
@@ -187,16 +192,50 @@ private struct ExpansionMenu: View {
             Text(model.message)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+                .controlIdentifier("panel.message")
             HStack(spacing: 8) {
                 Button(model.settingsTitle) { model.panel?.onSettings?() }
+                    .buttonStyle(.glass)
                     .controlIdentifier("panel.settings")
-                Button("menu.restore") { model.panel?.onRestore?() }
-                    .controlIdentifier("panel.restore")
+                if model.accessibility && !model.unavailable {
+                    retryButton(primary: false)
+                    restoreButton(primary: true)
+                } else {
+                    restoreButton(primary: false)
+                    if model.accessibility { retryButton(primary: true) }
+                }
             }
-            .buttonStyle(.glass)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, model.accessibility ? 18 : 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func restoreButton(primary: Bool) -> some View {
+        guidanceButton("menu.restore", primary: primary) { model.panel?.onRestore?() }
+            .controlIdentifier("panel.restore")
+    }
+
+    private func retryButton(primary: Bool) -> some View {
+        guidanceButton("panel.retry", primary: primary) { model.panel?.onRetry?() }
+            .controlIdentifier("panel.retry")
+    }
+
+    @ViewBuilder
+    private func guidanceButton(_ title: LocalizedStringKey, primary: Bool, action: @escaping () -> Void) -> some View {
+        if primary {
+            // Prominent glass tints the label cyan on macOS 26. Use an opaque
+            // blue with enough contrast for white text in both appearances.
+            Button(action: action) {
+                Text(title).foregroundStyle(.white)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Color(.sRGB, red: 0, green: 0.35, blue: 0.76))
+            #if WINDOW_TEST
+            .background { ControlProbe(name: "panel.primary").allowsHitTesting(false) }
+            #endif
+        } else {
+            Button(title, action: action).buttonStyle(.glass)
+        }
     }
 
     private var list: some View {
@@ -301,6 +340,7 @@ final class ExpansionPanel: GlassPanel {
     var onChoose: ((StatusWindow) -> Void)?
     var onSettings: (() -> Void)?
     var onRestore: (() -> Void)?
+    var onRetry: (() -> Void)?
 
     override var canBecomeKey: Bool { true }
 
@@ -314,18 +354,20 @@ final class ExpansionPanel: GlassPanel {
     }
 
     convenience init(options: ExpansionPreferences, windows: [StatusWindow], visible: CGRect, anchor: CGPoint,
-                     accessibility: Bool) {
+                     accessibility: Bool, unavailable: Bool = false) {
         // Without AX, Window Server may identify every item as Control Center.
         let items = accessibility ? windows.enumerated().map {
             PanelItem(window: $0.element, position: $0.offset + 1)
         } : []
-        self.init(options: options, items: items, visible: visible, anchor: anchor, accessibility: accessibility)
+        self.init(options: options, items: items, visible: visible, anchor: anchor,
+                  accessibility: accessibility, unavailable: unavailable)
     }
 
-    init(options: ExpansionPreferences, items: [PanelItem], visible: CGRect, anchor: CGPoint, accessibility: Bool) {
+    init(options: ExpansionPreferences, items: [PanelItem], visible: CGRect, anchor: CGPoint,
+         accessibility: Bool, unavailable: Bool = false) {
         availableFrame = visible
         menuAnchor = anchor
-        model = PanelModel(options: options, items: items, accessibility: accessibility)
+        model = PanelModel(options: options, items: items, accessibility: accessibility, unavailable: unavailable)
         targetFrame = PanelPlacement.frame(size: model.size, visible: visible, anchor: anchor)
         super.init(surface: targetFrame)
         title = String(localized: "layout.title")
@@ -487,5 +529,6 @@ final class ExpansionPanel: GlassPanel {
         onChoose = nil
         onSettings = nil
         onRestore = nil
+        onRetry = nil
     }
 }

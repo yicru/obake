@@ -67,6 +67,11 @@ let japanese = try strings("ja")
 precondition(english["menu.updates"] == "Check for Updates…" && japanese["menu.updates"] == "アップデートを確認…")
 precondition(english["menu.restore"] == "Show All" && japanese["menu.restore"] == "通常幅に戻す")
 precondition(english["settings.restore"] == "Show All Icons" && japanese["settings.restore"] == "すべてのアイコンを表示")
+precondition(english["panel.retry"] == "Retry" && japanese["panel.retry"] == "再試行")
+for table in [english, japanese] {
+    precondition(table["panel.unavailable"] != nil && table["panel.empty"] != nil)
+    precondition(table["panel.unavailable"] != table["panel.empty"])
+}
 for pane in ["expansion", "shortcut", "permissions", "arrange", "general"] {
     precondition(english["pane.\(pane)"] != nil, "Missing settings pane \(pane)")
 }

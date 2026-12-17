@@ -54,19 +54,61 @@ struct StatusWindow: Equatable, Sendable {
         }
     }
 
-    /// A status item added after folding has no recorded display. Undo only
-    /// the measured increase in divider width, in points, to recover its slot.
+    /// A status item can already be ordered out at normal width. Keep its
+    /// original geometry as evidence, never as a display assignment by itself.
     struct Fold: Sendable {
         let originalWidth: CGFloat
-        let knownIDs: Set<CGWindowID>
+        private let originals: [CGWindowID: StatusWindow]
 
-        func containsNewItem(_ item: StatusWindow, divider: CGRect, display: CGRect) -> Bool {
+        init(originalWidth: CGFloat, windows: [StatusWindow]) {
+            self.originalWidth = originalWidth
+            originals = Dictionary(windows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        }
+
+        func contains(_ item: StatusWindow, divider: CGRect, display: CGRect) -> Bool {
             let shift = divider.width - originalWidth
-            guard originalWidth > 0, shift > 0, !knownIDs.contains(item.id),
+            guard originalWidth > 0, shift > 0,
                   item.frame.maxX <= divider.minX + 1 else { return false }
             let slot = item.frame.offsetBy(dx: shift, dy: 0)
-            return slot.minX >= display.minX && slot.maxX <= display.maxX
+            guard slot.minX >= display.minX, slot.maxX <= display.maxX else { return false }
+            // New replicas have only the reconstructed slot. For known ones,
+            // require the same owner and actual displacement by the measured
+            // growth. A stationary replica can be parked on the screen to the left.
+            guard let original = originals[item.id] else { return true }
+            return shift > 3 && !original.onScreen && original.pid == item.pid
+                && original.frame.minX >= display.minX && original.frame.maxX <= display.maxX
+                && original.frame.maxX <= divider.maxX - originalWidth + 1
+                && abs(original.frame.midY - divider.midY) <= 3
+                && abs(original.frame.height - divider.height) <= 6
+                && abs(original.frame.minX - slot.minX) <= 3
+                && abs(original.frame.maxX - slot.maxX) <= 3
+                && abs(original.frame.midY - slot.midY) <= 3
         }
+
+        func hasUnassignedItem(leftOf divider: CGRect, display: CGRect) -> Bool {
+            originals.values.contains {
+                !$0.onScreen && $0.frame.maxX <= divider.maxX - originalWidth + 1
+                    && display.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY))
+                    && abs($0.frame.midY - divider.midY) <= 3
+            }
+        }
+    }
+
+    /// An empty result is credible only if Quartz still shows this menu bar,
+    /// the divider is in place, and we haven't lost a previously observed item.
+    /// Compare the normal-width rectangle across reads, including across a fold.
+    static func emptyDivider(in windows: [Self], divider: CGRect, display: CGRect,
+                             beforeFolding: [Self], fold: Fold?) -> CGRect? {
+        guard beforeFolding.isEmpty, display.contains(CGPoint(x: divider.maxX - 1, y: divider.midY)),
+              windows.contains(where: {
+                  $0.onScreen && abs($0.frame.midY - divider.midY) <= 3
+                      && $0.frame.minX >= divider.maxX - 1 && $0.frame.maxX <= display.maxX
+              }) else { return nil }
+        let normal = fold ?? Fold(originalWidth: divider.width, windows: windows)
+        guard fold == nil || divider.width > normal.originalWidth,
+              !normal.hasUnassignedItem(leftOf: divider, display: display) else { return nil }
+        return CGRect(x: divider.maxX - normal.originalWidth, y: divider.minY,
+                      width: normal.originalWidth, height: divider.height)
     }
 
     static func hidden(in windows: [Self], divider: CGRect, display: CGRect,
@@ -81,7 +123,7 @@ struct StatusWindow: Equatable, Sendable {
                 // the left. Never reassign a known replica to a different screen.
                 if beforeFolding.contains(where: { $0.id == item.id && $0.pid == item.pid }) { return true }
                 if multipleDisplays {
-                    return fold?.containsNewItem(item, divider: divider, display: display) == true
+                    return fold?.contains(item, divider: divider, display: display) == true
                 }
                 return item.frame.maxX <= divider.minX + 1
             }

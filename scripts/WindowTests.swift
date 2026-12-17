@@ -263,9 +263,32 @@ enum WindowTests {
             checkGlass(sample)
             guard sample.frame.size == sample.model.size, sample.frame.maxY == anchor.y
             else { fail("Preview must have no rectangular padding outside the glass") }
-            if mode == .empty || mode == .permission {
-                guard sample.model.items.isEmpty, sample.model.accessibility == (mode == .empty)
+            if mode == .empty || mode == .permission || mode == .unavailable {
+                guard sample.model.items.isEmpty, sample.model.accessibility == (mode != .permission),
+                      sample.model.unavailable == (mode == .unavailable)
                 else { fail("Wrong guidance preview") }
+                if mode != .permission {
+                    sample.makeKeyAndOrderFront(nil)
+                    try? await Task.sleep(for: .milliseconds(200))
+                    let expected = String(localized: mode == .empty ? "panel.empty" : "panel.unavailable")
+                    guard sample.model.message == expected, expected.split(separator: "\n").count == 2,
+                          let message = ControlProbe.rect("panel.message", in: sample),
+                          message.height <= 40, message.minX >= 16, sample.frame.width - message.maxX >= 16,
+                          let retry = ControlProbe.rect("panel.retry", in: sample),
+                          let restore = ControlProbe.rect("panel.restore", in: sample),
+                          let primary = ControlProbe.rect("panel.primary", in: sample),
+                          primary == (mode == .empty ? restore : retry),
+                          (mode == .empty ? retry.maxX < restore.minX : restore.maxX < retry.minX)
+                    else { fail("Expected two balanced lines and the recommended action last for \(mode)") }
+                    var retries = 0
+                    var restores = 0
+                    sample.onRetry = { retries += 1 }
+                    sample.onRestore = { restores += 1 }
+                    await click("panel.retry", in: sample)
+                    guard retries == 1, restores == 0 else { fail("Retry triggered the wrong action") }
+                    await click("panel.restore", in: sample)
+                    guard retries == 1, restores == 1 else { fail("Show All triggered the wrong action") }
+                }
             } else {
                 guard sample.model.items.count == 10, Set(sample.model.items.map(\.name)).count == 10,
                       sample.model.items.allSatisfy({ $0.icon.isValid }), sample.model.hasFilter == (mode == .filter)
@@ -288,6 +311,7 @@ enum WindowTests {
             guard denied.model.items.isEmpty, !denied.model.hasFilter,
                   denied.model.message == String(localized: "layout.axMissing"),
                   denied.model.settingsTitle == String(localized: "login.systemSettings"),
+                  ControlProbe.rect("panel.retry", in: denied) == nil,
                   denied.frame.height <= 110, denied.frame.width <= 400
             else { fail("Missing compact guidance for denied \(layout)") }
             var openedSettings = false
@@ -324,6 +348,32 @@ enum WindowTests {
         filtered.model.query = ""
         guard filtered.frame == full else { fail("Clearing did not restore the full list") }
         filtered.close()
+    }
+
+    static func checkPanelRetry(_ controller: AppController) async {
+        let original = controller.panelSnapshot
+        defer { controller.panelSnapshot = original }
+        var reads = 0
+        controller.panelSnapshot = { reads += 1; return [] }
+        controller.toggle()
+        guard reads == 1, controller.panel == nil else { fail("Flashed empty guidance before retry") }
+        controller.toggle()
+        try? await Task.sleep(for: .milliseconds(320))
+        guard reads == 1, controller.panel == nil else { fail("A cancelled retry reopened the panel") }
+        controller.toggle()
+        let deadline = Date(timeIntervalSinceNow: 2)
+        while controller.panel == nil && Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        guard let failed = controller.panel, failed.model.unavailable, reads == 4
+        else { fail("A failed read needs bounded retries and temporary guidance") }
+        // Authorization can change while the guidance is visible.
+        controller.panelSnapshot = { reads += 1; return nil }
+        try? await Task.sleep(for: .milliseconds(200))
+        await click("panel.retry", in: failed)
+        guard let next = controller.panel, next !== failed, !next.model.accessibility, reads == 5,
+              failed.contentView == nil, failed.onRetry == nil else { fail("Retry did not replace the panel once") }
+        controller.toggle()
     }
 
     static func checkLayouts(_ controller: AppController, _ content: SettingsViewController) async {
@@ -400,7 +450,9 @@ enum WindowTests {
         help.close()
         guard controller.preferences.expansion.layout == .bar,
               controller.session.divider == .wide else { fail("Floating bar did not fold") }
+        await checkPanelRetry(controller)
         controller.toggle()
+        if controller.panel == nil { try? await Task.sleep(for: .milliseconds(350)) }
         guard let panel = controller.panel, panel.isVisible, !panel.model.hasFilter
         else { fail("Missing floating bar") }
         checkGlass(panel)

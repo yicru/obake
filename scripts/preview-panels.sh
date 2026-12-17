@@ -12,13 +12,16 @@ modes=(settings-mode1 settings-mode2 settings-mode3 settings-shortcut settings-s
        settings-permissions settings-arrange settings-general)
 if [[ "${1:-}" == --settings ]]; then
     shift
+elif [[ "${1:-}" == --guidance ]]; then
+    modes=(permission empty unavailable)
+    shift
 else
-    modes=(list list-filter bar permission empty "${modes[@]}")
+    modes=(list list-filter bar permission empty unavailable "${modes[@]}")
 fi
 case "${1:-}" in
     en|ja) set -- -AppleLanguages "($1)" ;;
     "") ;;
-    *) echo "Usage: $0 [--settings] [en|ja]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [--settings|--guidance] [en|ja]" >&2; exit 2 ;;
 esac
 out="$(mktemp -d "$PWD/build/previews.XXXXXX")"
 echo "Saving full main-display screenshots in $out"
