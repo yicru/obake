@@ -11,13 +11,13 @@ Hold ⌘ while dragging each movable menu bar icon into position. From left to r
 | Solid | Widens the divider to push the icons on its left out of view |
 | Outline | Returns the divider to its usual width |
 
-During the trial, press Escape to show all icons and close the guide. Switching to another app restores the divider and leaves the guide open.
+First launch opens **Arrange & Recovery** in Settings. Click **Try Hiding Now** to test the divider. Choose **Show All Icons** to restore the divider or press Escape to restore it and close Settings. Leaving this pane or switching apps also ends the trial.
 
 In the default layout, icons stay hidden until you bring them back or the divider resets. Opening Settings, opening a help screen, or changing the display configuration resets the divider. The default layout starts with the divider at its usual width.
 
 ## Choose an expansion layout
 
-Right-click the ghost and open **Settings… → Expansion Layout**. Changes take effect immediately.
+Right-click the ghost and open **Settings… → Expansion**. Changes take effect immediately. Use the play button in the toolbar to try the selected style.
 
 | Layout | Click the ghost or press the registered shortcut |
 | --- | --- |
@@ -27,27 +27,27 @@ Right-click the ghost and open **Settings… → Expansion Layout**. Changes tak
 
 The panel layouts fold the divider when selected and on subsequent normal launches. Both close on selection or focus loss by default. Turn this off to leave the panel open. Press Esc to dismiss it. Right-click the ghost and choose **Show All** to return to the usual divider width. The next panel toggle folds the divider again.
 
-For either panel, choose **Open System Settings…** and grant obake **Accessibility** to list and open other apps’ items. Reopen the panel to see the list. You can always use **Show All** without granting access. Screen Recording is optional and lets obake try to show the actual menu icons. If macOS asks you to quit and reopen obake, do so. With Accessibility alone, or if capture fails, expect app icons. Items whose app can’t be identified have numbered labels. Some apps have several items, or use a system process to host them. With multiple displays, obake uses the visible icons on each screen before folding to identify its hidden items. Reopen the panel to pick up new items. If an item cannot be associated with a screen, use **Show All** to refresh the layout. If an app doesn’t respond, choose **Show All** and click the original icon.
+For either panel, go to **Permissions**, choose **Open System Settings…** and grant obake **Accessibility** to list and open other apps’ items. Reopen the panel to see the list. You can always use **Show All** without granting access. Screen Recording is optional and lets obake try to show the actual menu icons. If macOS asks you to quit and reopen obake, do so. With Accessibility alone, or if capture fails, expect app icons. Items whose app can’t be identified have numbered labels. Some apps have several items, or use a system process to host them. With multiple displays, obake uses the visible icons on each screen before folding to identify its hidden items. Reopen the panel to pick up new items. If an item cannot be associated with a screen, use **Show All** to refresh the layout. If an app doesn’t respond, choose **Show All** and click the original icon.
 
 ## Change the keyboard shortcut
 
-Right-click the ghost and choose **Settings…**. Under **Keyboard Shortcut**, select a modifier combination and a letter, then click **Apply**. **Reset to Default** selects ⌃⌥⌘M in the pickers. **Apply** is available only when the selection differs from the active shortcut.
+Right-click the ghost and choose **Settings… → Shortcut**. Under **Keyboard Shortcut**, select a modifier combination and a letter, then click **Apply**. **Reset to Default** selects ⌃⌥⌘M in the pickers. **Apply** is available only when the selection differs from the active shortcut.
 
-Settings warns if the selected keys match an enabled system shortcut reported by macOS. Check **System Settings → Keyboard → Keyboard Shortcuts** or use the suggested combination. **Select** only changes the pickers. Click **Apply** to register the shortcut. If registration fails, the previous registration and saved choice stay unchanged. The keys follow the physical positions on a US keyboard.
+Settings warns if the selected keys match an enabled system shortcut reported by macOS. Check **System Settings → Keyboard → Keyboard Shortcuts** or use the suggested combination. Click **Use** to register a suggested shortcut immediately, or select your own combination and click **Apply**. If registration fails, the previous registration and saved choice stay unchanged. The keys follow the physical positions on a US keyboard.
 
-To test the **Registered** shortcut, press it with Settings open. The icons should toggle and **Last received** should show the current time. Clicking the ghost also toggles the icons but leaves that time unchanged. The time clears when you change the registration or quit obake.
+To test the registered shortcut, press it with the Shortcut pane open. The icons should toggle and **Last received** should show the current time. Clicking the ghost also toggles the icons but leaves that time unchanged. The time clears when you change the registration or quit obake.
 
 macOS can accept the same shortcut for more than one app. obake can’t see all other apps’ shortcuts or guarantee that a suggestion is free. If the time doesn’t update or the other app stops responding, choose another combination and test both apps again. If you can’t reach the ghost, reopen the same obake.app in Finder to get back to Settings.
 
 ## Open at login
 
-Quit obake, move obake.app to Applications, then open it again from there. In **Settings…**, turn on **Open at Login**. If macOS requests approval, select **Open System Settings…** and allow obake under **General → Login Items & Extensions**.
+Quit obake, move obake.app to Applications, then open it again from there. In **Settings… → General**, turn on **Open at Login**. If macOS requests approval, select **Open System Settings…** and allow obake under **General → Login Items & Extensions**.
 
 Login items may be unavailable with an ad hoc signature. You can still open the app manually. To stop automatic launches, turn off **Open at Login** or choose **Remove Login Item** if approval is pending.
 
 ## Updates
 
-Right-click the ghost and select **Check for Updates…**. Automatic checks are off by default. To turn them on, open **Settings…** and enable **Automatically Check for Updates**. Sparkle checks GitHub for a new version and verifies the signed update.
+In **Settings… → General**, click **Check for Updates…** next to the version. The same command is in the ghost’s menu. Automatic checks are off by default. To turn them on, enable **Automatically Check for Updates**. Sparkle checks GitHub for a new version and verifies the signed update.
 
 ## Recover missing icons
 

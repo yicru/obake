@@ -83,12 +83,13 @@ enum Application {
 }
 
 final class AppWindow: NSWindow {
+    static let settingsSize = NSSize(width: 720, height: 520)
+
     static func make(content: SettingsViewController) -> AppWindow {
-        let window = AppWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 500),
-                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
+        let window = AppWindow(contentRect: NSRect(origin: .zero, size: settingsSize),
+                               styleMask: [.titled, .closable, .fullSizeContentView],
                                backing: .buffered, defer: false)
-        window.titlebarAppearsTransparent = true
-        window.minSize = NSSize(width: 560, height: 420)
+        window.toolbarStyle = .unified
         window.isReleasedWhenClosed = false
         window.isRestorable = false
         window.install(content)
@@ -98,23 +99,8 @@ final class AppWindow: NSWindow {
 
     func install(_ content: SettingsViewController) {
         contentViewController = content
-        setContentSize(NSSize(width: 640, height: content.model.initialHeight))
-        content.model.window = self
-        fit(contentHeight: content.model.initialHeight)
-    }
-
-    // Keep the top edge stationary when possible. Reserve the actual title
-    // bar height and let the form scroll only when the display is too short.
-    func fit(contentHeight: CGFloat) {
-        guard !inLiveResize, !styleMask.contains(.fullScreen),
-              let screen = screen ?? NSScreen.main else { return }
-        let bounds = screen.visibleFrame
-        let chrome = frame.height - contentRect(forFrameRect: frame).height
-        let height = min(bounds.height, max(minSize.height, ceil(contentHeight + chrome)))
-        var target = frame
-        target.origin.y = min(max(frame.maxY - height, bounds.minY), bounds.maxY - height)
-        target.size.height = height
-        if target != frame { setFrame(target, display: isVisible) }
+        let height = min(Self.settingsSize.height, screen?.visibleFrame.height ?? Self.settingsSize.height)
+        setContentSize(NSSize(width: Self.settingsSize.width, height: height))
     }
 
     // Handle a plain Escape even when no control owns focus.
@@ -142,7 +128,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
             if session.divider != oldValue.divider {
                 updateItems()
             }
-            if session.page != nil, let content = settings?.window?.contentViewController as? SettingsViewController {
+            if session.pane != nil, let content = settings?.window?.contentViewController as? SettingsViewController {
                 content.update(session: session)
             }
         }
@@ -155,7 +141,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     private var appliedFolded: Bool?
     private var settings: NSWindowController?
     private var savedWindowOrigin: NSPoint?
-    private var shortcutRefresh: Timer?
+    private var lastPane = Session.Pane.expansion
+    private(set) var shortcutRefresh: Timer?
     private(set) var panel: ExpansionPanel?
     private var fold: StatusWindow.Fold?
     private var beforeFolding: [(display: CGRect, items: [StatusWindow])] = []
@@ -181,17 +168,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
             }
         }
         let defaults = UserDefaults.standard
-        if let page = session.initialPage(
+        if let pane = session.initialPane(
             hasSeenSetup: defaults.bool(forKey: "HasSeenSetup"),
             hasShortcut: preferences.active != nil,
             bundled: preferences.bundled
         ) {
-            show(page)
+            show(pane)
             defaults.set(true, forKey: "HasSeenSetup")
         } else if preferences.expansion.layout != .inline {
             // Let AppKit place the two autosaved items before measuring them.
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.session.page == nil else { return }
+                guard let self, self.session.pane == nil else { return }
                 self.foldForPanel()
             }
         }
@@ -242,7 +229,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     }
 
     @objc private func checkForUpdates(_ sender: Any?) {
-        preferences.updates?.checkForUpdates(sender)
+        preferences.checkForUpdates(sender)
     }
 
     @objc private func click(_ sender: NSStatusBarButton) {
@@ -267,7 +254,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
 
     func toggle() {
         guard preferences.expansion.layout != .inline,
-              session.page != .arrange, session.page != .trial, session.page != .recovery else {
+              session.pane != .arrange else {
             session.toggle()
             return
         }
@@ -425,7 +412,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         control.button?.setAccessibilityLabel(folded
             ? Self.foldedAccessibilityLabel
             : Self.normalAccessibilityLabel)
-        if folded, preferences.expansion.layout != .inline, session.page != .trial, session.page != .recovery {
+        if folded, preferences.expansion.layout != .inline, session.pane != .arrange {
             control.button?.toolTip = String(localized: "panel.tip")
             return
         }
@@ -438,21 +425,25 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         dismissPanel()
         session.restore()
     }
-    @objc func openPreferences() { show(.settings) }
+    @objc func openPreferences() { show(lastPane) }
     @objc func openGuide() { show(.arrange) }
-    @objc func openRecovery() { show(.recovery) }
+    @objc func openRecovery() { show(.arrange) }
     @objc func quit() { NSApp.terminate(nil) }
 
-    func beginTrial() { session.show(.trial) }
-    func close() { settings?.close() }
+    func selectPane(_ pane: Session.Pane) {
+        guard let current = session.pane, current != pane else { return }
+        if pane == .arrange { dismissPanel() }
+        session.select(pane)
+        lastPane = pane
+        if pane == .general { preferences.refreshLogin() }
+        updateShortcutRefresh()
+    }
 
     // All entry points share this one window, including a Finder reopen.
-    private func show(_ page: Session.Page) {
+    private func show(_ pane: Session.Pane) {
         dismissPanel()
-        session.show(page)
-        if page == .settings {
-            preferences.refreshLogin()
-        }
+        session.show(pane)
+        if pane == .general { preferences.refreshLogin() }
         if settings == nil {
             let content = SettingsViewController(app: self, preferences: preferences, session: session)
             let window = AppWindow.make(content: content)
@@ -477,11 +468,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
             }
         }
         guard let window = settings?.window else { return }
-        switch page {
-        case .arrange, .trial: window.title = String(localized: "window.welcome")
-        case .settings: window.title = String(localized: "window.settings")
-        case .recovery: window.title = String(localized: "window.recovery")
-        }
         if window.isMiniaturized { window.deminiaturize(nil) }
         settings?.showWindow(nil)
         updateShortcutRefresh()
@@ -512,7 +498,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     // System shortcuts can change without an activation event. Only poll while
     // the Settings window is actually visible and unoccluded.
     private func updateShortcutRefresh() {
-        guard session.page == .settings, let window = settings?.window,
+        guard session.pane == .shortcut, let window = settings?.window,
               window.isVisible, !window.isMiniaturized,
               window.occlusionState.contains(.visible) else {
             stopShortcutRefresh()
@@ -539,7 +525,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
             // Release all settings views after AppKit finishes closing while
             // keeping the AppWindow instance for single-window reopens.
             DispatchQueue.main.async { [weak self, weak window] in
-                guard let self, let window, !window.isVisible, self.session.page == nil else { return }
+                guard let self, let window, !window.isVisible, self.session.pane == nil else { return }
+                window.toolbar = nil
                 window.contentViewController = nil
                 window.contentView = nil
             }
@@ -556,10 +543,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         return false
     }
 
+    private func refreshPermissions() {
+        (settings?.window?.contentViewController as? SettingsViewController)?.model.refreshPermissions()
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) { refreshPermissions() }
+
     func applicationDidBecomeActive(_ notification: Notification) {
-        if session.page == .settings {
-            preferences.refreshLogin()
-            (settings?.window?.contentViewController as? SettingsViewController)?.model.refreshPermissions()
+        if let pane = session.pane {
+            if pane == .general { preferences.refreshLogin() }
+            refreshPermissions()
             if shortcutRefresh != nil {
                 preferences.updateSystemShortcuts(HotKeys.systemShortcuts())
             }

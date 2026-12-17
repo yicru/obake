@@ -228,46 +228,55 @@ struct MenuBarCoreTests {
 
     @Test func firstRunAndReturningUsers() {
         let session = Session()
-        #expect(session.initialPage(hasSeenSetup: false, hasShortcut: false, bundled: true) == .arrange)
-        #expect(session.initialPage(hasSeenSetup: true, hasShortcut: false, bundled: true) == .settings)
-        #expect(session.initialPage(hasSeenSetup: true, hasShortcut: true, bundled: false) == .settings)
-        #expect(session.initialPage(hasSeenSetup: true, hasShortcut: true, bundled: true) == nil)
+        #expect(Session.Pane.allCases == [.expansion, .shortcut, .permissions, .arrange, .general])
+        #expect(session.initialPane(hasSeenSetup: false, hasShortcut: true, bundled: true) == .arrange)
+        #expect(session.initialPane(hasSeenSetup: false, hasShortcut: false, bundled: true) == .arrange)
+        #expect(session.initialPane(hasSeenSetup: true, hasShortcut: false, bundled: true) == .shortcut)
+        #expect(session.initialPane(hasSeenSetup: true, hasShortcut: true, bundled: false) == .general)
+        #expect(session.initialPane(hasSeenSetup: true, hasShortcut: true, bundled: true) == nil)
     }
 
-    @Test func trialCanBeRestoredWithTheRealControlOrInterrupted() {
+    @Test func trialNeverNavigatesAndAlwaysRestoresOnInterruption() {
         var session = Session()
         session.show(.arrange)
         session.toggle()
-        #expect(session.page == .trial)
+        #expect(session.pane == .arrange)
         #expect(session.divider == .wide)
         session.toggle()
         #expect(session.divider == .normal)
         session.toggle()
         session.interruptTrial()
-        #expect(session.page == .trial)
-        #expect(session.divider == .normal)
-        session.interruptTrial()
+        #expect(session.pane == .arrange)
         #expect(session.divider == .normal)
         session.toggle()
-        #expect(session.divider == .wide)
         session.close()
-        #expect(session.page == nil)
+        #expect(session.pane == nil)
         #expect(session.divider == .normal)
-        for destination in [Session.Page.recovery, .settings, .arrange] {
-            session.show(.trial)
-            session.show(destination)
-            #expect(session.divider == .normal)
-        }
+        session.select(.general)
+        #expect(session.pane == nil)
     }
 
-    @Test func normalUseHasNoTrialCleanup() {
+    @Test func sidebarPreservesNormalUseButRestoresOnBothSidesOfArrangement() {
         var session = Session()
-        session.show(.settings)
+        session.show(.expansion)
         session.toggle()
-        session.interruptTrial()
+        for pane in [Session.Pane.permissions, .general, .shortcut, .expansion] {
+            session.select(pane)
+            session.interruptTrial()
+            #expect(session.pane == pane)
+            #expect(session.divider == .wide)
+            session.select(.arrange)
+            #expect(session.divider == .normal)
+            session.toggle()
+            session.select(.arrange)
+            #expect(session.divider == .wide)
+            session.select(pane)
+            #expect(session.divider == .normal)
+            session.toggle()
+        }
         session.close()
         #expect(session.divider == .wide)
-        session.show(.settings)
+        session.show(.expansion)
         #expect(session.divider == .normal)
     }
 

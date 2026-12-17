@@ -10,52 +10,48 @@ public enum Divider: Equatable, Hashable, Sendable {
 
 /// One transient session, shared by the menu, the hot key and the settings window.
 public struct Session: Equatable, Hashable, Sendable {
-    public enum Page: Equatable, Hashable, Sendable {
-        case arrange, trial, settings, recovery
+    public enum Pane: String, CaseIterable, Sendable {
+        case expansion, shortcut, permissions, arrange, general
     }
 
-    @usableFromInline internal var _divider = Divider.normal
-    @usableFromInline internal var _page: Page?
+    public private(set) var divider = Divider.normal
+    public private(set) var pane: Pane?
 
-    @inlinable public var divider: Divider { _divider }
-    @inlinable public var page: Page? { _page }
-
-    @inlinable
     public init() {}
 
-    @inlinable
-    public func initialPage(hasSeenSetup: Bool, hasShortcut: Bool, bundled: Bool) -> Page? {
+    public func initialPane(hasSeenSetup: Bool, hasShortcut: Bool, bundled: Bool) -> Pane? {
         if !hasSeenSetup { return .arrange }
-        if !hasShortcut || !bundled { return .settings }
-        return nil
+        if !hasShortcut { return .shortcut }
+        return bundled ? nil : .general
     }
 
-    @inlinable
-    public mutating func show(_ destination: Page) {
-        _page = destination
-        _divider = destination == .trial ? .wide : .normal
+    /// Opening settings from outside is also a recovery action.
+    public mutating func show(_ destination: Pane) {
+        pane = destination
+        restore()
     }
 
-    @inlinable
+    /// Only crossing the arrangement boundary changes the real menu bar.
+    public mutating func select(_ destination: Pane) {
+        guard let pane, pane != destination else { return }
+        if pane == .arrange || destination == .arrange { restore() }
+        self.pane = destination
+    }
+
     public mutating func toggle() {
-        _divider.toggle()
-        // Trying the actual button or key counts as trying from the guide.
-        if _page == .arrange { _page = .trial }
+        divider.toggle()
     }
 
-    @inlinable
     public mutating func restore() {
-        _divider = .normal
+        divider = .normal
     }
 
-    @inlinable
     public mutating func interruptTrial() {
-        if _page == .trial { restore() }
+        if pane == .arrange { restore() }
     }
 
-    @inlinable
     public mutating func close() {
         interruptTrial()
-        _page = nil
+        pane = nil
     }
 }
