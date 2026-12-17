@@ -183,11 +183,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
             show(pane)
             defaults.set(true, forKey: "HasSeenSetup")
         } else if preferences.expansion.layout != .inline {
-            // Let AppKit place the two autosaved items before measuring them.
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.session.pane == nil else { return }
-                self.foldForPanel()
-            }
+            scheduleInitialFold()
         }
     }
 
@@ -282,6 +278,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         let offset = button.flatMap { window in window.screen.map { $0.frame.maxX - window.frame.maxX } }
         let x = NSApp.currentEvent?.type == .leftMouseUp ? mouse.x : bounds.maxX - (offset ?? 8)
         let anchor = ExpansionPanel.anchor(on: screen, x: x)
+        // Keep the first click/hot key on its original display. A second
+        // toggle cancels the opening without cancelling the launch fold.
+        if let deferredFold {
+            pendingPanel = Task { [weak self] in
+                await deferredFold.value
+                guard !Task.isCancelled, let self else { return }
+                pendingPanel = nil
+                guard NSScreen.screens.contains(screen) else { return }
+                openPanel(on: screen, anchor: anchor)
+            }
+            return
+        }
         openPanel(on: screen, anchor: anchor)
     }
 
@@ -347,6 +355,24 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         let display = quartzRect(screen.frame)
         view.onChoose = { [weak self] in self?.activate($0, on: display) }
         view.present(cache: cache, capture: plan.missing)
+    }
+
+    func scheduleInitialFold() {
+        deferredFold = Task { [weak self] in
+            var startup = StatusWindow.Startup()
+            // A turn of the main queue need not include a menu bar layout.
+            // Sample across frames, then read Quartz only at a stable position.
+            for delay in [40, 60, 100, 160, 240] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                guard !Task.isCancelled, let self else { return }
+                let frame = normalDividerFrame.map(quartzRect)
+                guard let snapshot = startup.snapshot(at: frame, read: StatusWindow.read) else { continue }
+                foldForPanel(snapshot: snapshot)
+                return
+            }
+            // No reliable baseline. Leave the divider normal for the next open.
+            self?.deferredFold = nil
+        }
     }
 
     private func foldForPanel(snapshot: [StatusWindow]? = nil) {

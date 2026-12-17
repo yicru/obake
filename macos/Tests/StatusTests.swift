@@ -72,6 +72,46 @@ struct StatusTests {
         }
     }
 
+    @Test func initialFoldWaitsForRestoredAppKitAndQuartzPositions() {
+        var startup = StatusWindow.Startup()
+        let temporary = CGRect(x: 1030, y: 0, width: 20, height: 24)
+        let restored = CGRect(x: 1280, y: 0, width: 20, height: 24)
+        let icon = item(1, 1200, visible: true)
+        let provisional = [icon, item(2, 1028, visible: true)]
+        let ready = [icon, item(2, 1278, visible: true)]
+        var reads = 0
+        func sample(_ frame: CGRect?, _ windows: [StatusWindow]) -> [StatusWindow]? {
+            startup.snapshot(at: frame) { reads += 1; return windows }
+        }
+        #expect(sample(nil, []) == nil)
+        #expect(sample(temporary, provisional) == nil)
+        #expect(sample(restored, provisional) == nil)
+        #expect(reads == 0)
+        #expect(sample(restored, []) == nil)
+        #expect(sample(restored, provisional) == nil)
+        #expect(sample(restored, ready) == ready)
+        #expect(reads == 3)
+    }
+
+    @Test func restoredDividerRecoversVisibleReplicasMissedAtLaunch() {
+        let provisional = CGRect(x: 1030, y: 0, width: 20, height: 24)
+        let originals = [item(1, 1200, visible: true), item(2, 1340, visible: true),
+                         item(3, -240, visible: true)]
+        let prior = StatusWindow.hidden(in: originals, divider: provisional, display: screen,
+                                        beforeFolding: [], multipleDisplays: true)
+        #expect(prior.isEmpty)
+        let fold = StatusWindow.Fold(originalWidth: provisional.width, windows: originals)
+        // The saved right edge (1300) arrived after the first normal-width read.
+        // Only #1 moved by the 1900 pt growth from a slot on this display.
+        let wide = CGRect(x: -620, y: 0, width: 1920, height: 24)
+        let current = [item(1, -700), originals[1], item(3, -2140)]
+        let hidden = StatusWindow.hidden(in: current, divider: wide, display: screen,
+                                         beforeFolding: prior, multipleDisplays: true, fold: fold)
+        #expect(hidden == [current[0]])
+        #expect(StatusWindow.emptyDivider(in: [originals[1]], divider: wide, display: screen,
+                                           beforeFolding: prior, fold: fold) == nil)
+    }
+
     @Test func orderedOutWindowsMustMatchBothOwnerAndID() {
         let originals = [item(1, 1200, visible: true), item(2, 1170, visible: true)]
         let windows = [item(1, 1200), item(2, 1170, pid: 21), item(3, 1140)]

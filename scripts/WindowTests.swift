@@ -384,6 +384,34 @@ enum WindowTests {
         filtered.close()
     }
 
+    static func checkLaunchOpen(_ controller: AppController, fixture: StatusWindow) async {
+        let original = controller.panelSnapshot
+        defer { controller.panelSnapshot = original }
+        controller.restore()
+        var reads = 0
+        controller.panelSnapshot = {
+            reads += 1
+            guard controller.session.divider == .wide else { fail("First open bypassed launch recording") }
+            guard let live = fixture.current else { return [] }
+            // Use the real moving status item with a stand-in external owner.
+            return [StatusWindow(id: live.id, pid: .max, frame: live.frame,
+                                 onScreen: live.onScreen, ownerName: "Fixture")]
+        }
+        controller.scheduleInitialFold()
+        controller.toggle()
+        guard controller.session.divider == .normal, controller.panel == nil, reads == 0
+        else { fail("First toggle interrupted the normal-width measurement") }
+        let deadline = Date(timeIntervalSinceNow: 2)
+        while controller.panel == nil && Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        guard let panel = controller.panel, panel.model.items.map(\.window.id) == [fixture.id],
+              panel.model.items.first?.name == "Fixture", (1...3).contains(reads)
+        else { fail("First toggle did not open the restored fixture") }
+        controller.toggle()
+        print("First toggle waited for the launch fold and displayed the fixture")
+    }
+
     static func checkPanelRetry(_ controller: AppController) async {
         let original = controller.panelSnapshot
         defer { controller.panelSnapshot = original }
@@ -484,6 +512,7 @@ enum WindowTests {
         help.close()
         guard controller.preferences.expansion.layout == .bar,
               controller.session.divider == .wide else { fail("Floating bar did not fold") }
+        await checkLaunchOpen(controller, fixture: original)
         await checkPanelRetry(controller)
         controller.toggle()
         if controller.panel == nil { try? await Task.sleep(for: .milliseconds(350)) }

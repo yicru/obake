@@ -56,6 +56,19 @@ struct StatusWindow: Equatable, Sendable {
         }
     }
 
+    /// An autosaved status item can have a plausible temporary frame before
+    /// AppKit restores its position. Quartz can still be one layout behind.
+    struct Startup {
+        private var previous: CGRect?
+
+        mutating func snapshot(at divider: CGRect?, read: () -> [StatusWindow]) -> [StatusWindow]? {
+            defer { previous = divider }
+            guard let divider, divider == previous else { return nil }
+            let windows = read()
+            return windows.contains { $0.matches(divider) } ? windows : nil
+        }
+    }
+
     /// A status item can already be ordered out at normal width. Keep its
     /// original geometry as evidence, never as a display assignment by itself.
     struct Fold: Sendable {
@@ -77,7 +90,9 @@ struct StatusWindow: Equatable, Sendable {
             // require the same owner and actual displacement by the measured
             // growth. A stationary replica can be parked on the screen to the left.
             guard let original = originals[item.id] else { return true }
-            return shift > 3 && !original.onScreen && original.pid == item.pid
+            // A late restore can also displace a previously visible icon
+            // that missed the per-display list. Require the same proof.
+            return shift > 3 && original.pid == item.pid
                 && original.frame.minX >= display.minX && original.frame.maxX <= display.maxX
                 && original.frame.maxX <= divider.maxX - originalWidth + 1
                 && abs(original.frame.midY - divider.midY) <= 3
@@ -88,10 +103,13 @@ struct StatusWindow: Equatable, Sendable {
         }
 
         func hasUnassignedItem(leftOf divider: CGRect, display: CGRect) -> Bool {
-            originals.values.contains {
-                !$0.onScreen && $0.frame.maxX <= divider.maxX - originalWidth + 1
-                    && display.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY))
-                    && abs($0.frame.midY - divider.midY) <= 3
+            originals.values.contains { item in
+                guard item.frame.maxX <= divider.maxX - originalWidth + 1,
+                      display.contains(CGPoint(x: item.frame.midX, y: item.frame.midY)),
+                      abs(item.frame.midY - divider.midY) <= 3 else { return false }
+                // Recheck even visible candidates against the restored edge.
+                return !item.onScreen || (item.pid != getpid() && item.frame.width < display.width
+                    && abs(item.frame.height - divider.height) <= 6)
             }
         }
     }
