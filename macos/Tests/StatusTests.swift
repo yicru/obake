@@ -176,6 +176,23 @@ struct PanelItemCacheTests {
         #expect(scans == 1)
     }
 
+    @Test func cachedAndDirectWindowsStillDisambiguateNewReplicas() async {
+        let icon = NSImage(size: .zero)
+        let cached = replica(1)
+        let direct = replica(2, host: 9, x: -100)
+        let cache = PanelItemCache(lookup: { pid, _ in
+            pid == 77 ? nil : PanelOwner(name: "App \(pid)", icon: icon)
+        }, resolve: { windows in
+            StatusWindow.uniqueOwners([(42, [cached.frame]), (9, [direct.frame])], in: windows)
+        })
+        await cache.prepare([cached]) { _ in }?.value
+        var rows: [PanelItem] = []
+        await cache.prepare([cached, direct, replica(3), replica(4, x: -100)]) { rows = $0 }?.value
+        let fallback = [formatted("panel.unknown", 3), formatted("panel.unknown", 4)]
+        #expect(rows.map(\.name) == ["App 42", "App 9"] + fallback)
+        #expect(rows.map(\.window.sourcePID) == [42, nil, nil, nil])
+    }
+
     @Test func invalidatesOnlyChangedWindowsAndProcesses() async {
         let icon = NSImage(size: .zero)
         var scans: [[UInt32]] = []
@@ -194,13 +211,13 @@ struct PanelItemCacheTests {
         #expect(rows.map(\.name) == ["App 42", "App 9"])
         await open([replica(1, x: -60), replica(3)])
         #expect(rows.first?.window.frame.minX == -60)
-        #expect(scans == [[1], [3]])
+        #expect(scans == [[1, 2], [1, 3]])
         cache.invalidate(pid: 42)
         source = 43
         await open([replica(1), replica(3)])
         #expect(rows.map(\.name) == ["App 43", "App 43"])
         await open([replica(1, host: 78), replica(4)])
-        #expect(scans == [[1], [3], [1, 3], [1, 4]])
+        #expect(scans == [[1, 2], [1, 3], [1, 3], [1, 4]])
         cache.reconcile([])
         await open([replica(1, host: 78)])
         #expect(scans.last == [1])

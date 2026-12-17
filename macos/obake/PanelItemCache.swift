@@ -99,7 +99,6 @@ final class PanelItemCache: NSObject {
             return result
         }
 
-        var missing: [StatusWindow] = []
         var items = windows.map { window -> PanelItem? in
             if let entry = entry(for: window) {
                 var live = window
@@ -110,17 +109,18 @@ final class PanelItemCache: NSObject {
             if let direct = owner(window.pid, name: window.ownerName) {
                 return store(direct, for: window)
             }
-            missing.append(window)
             return nil
         }
-        guard !missing.isEmpty else {
+        guard items.contains(where: { $0 == nil }) else {
             deliver(items.compactMap { $0 })
             return nil
         }
 
         return Task {
             guard !Task.isCancelled else { return }
-            let sources = await resolve(missing)
+            // Cached and direct windows can overlap an unresolved replica.
+            // Keep every slot in the uniqueness check, but fill only misses.
+            let sources = await resolve(windows)
             guard !Task.isCancelled else { return }
             for index in windows.indices where items[index] == nil {
                 var window = windows[index]
