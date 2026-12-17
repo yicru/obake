@@ -19,7 +19,10 @@ def render(name, pixels):
     # Downsample from 4x so that even the 16 px AppIcon retains a smooth edge.
     source = (brand / f"{name}.svg").read_bytes()
     png = cairosvg.svg2png(bytestring=source, output_width=pixels * 4, output_height=pixels * 4)
-    return Image.open(BytesIO(png)).resize((pixels, pixels), Image.Resampling.LANCZOS)
+    # Average coverage for template masks. Lanczos rings into clear cutouts
+    # and the transparent margin around the translucent shadow.
+    resampling = Image.Resampling.BOX if name.startswith("menubar-") else Image.Resampling.LANCZOS
+    return Image.open(BytesIO(png)).resize((pixels, pixels), resampling)
 
 
 write_catalog(catalog)

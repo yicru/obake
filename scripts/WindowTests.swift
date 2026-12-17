@@ -52,9 +52,7 @@ enum WindowTests {
             guard let controller = NSApp.delegate as? AppController else { fail("Missing delegate") }
             let window = await frontWindow("pane.arrange", controller)
             guard NSApp.mainMenu != nil else { fail("Missing mainMenu at launch") }
-            guard MenuMark.normal.representations.allSatisfy({ $0 is NSBitmapImageRep }),
-                  MenuMark.folded.representations.allSatisfy({ $0 is NSBitmapImageRep })
-            else { fail("MenuMark icons must be pre-rasterized NSBitmapImageReps") }
+            checkMenuMarks()
             weak var original = window.contentViewController as? SettingsViewController
             weak var originalModel = original?.model
             guard original != nil else { fail("Missing SwiftUI content") }
@@ -95,6 +93,29 @@ enum WindowTests {
             NSApp.terminate(nil)
         }
         Application.main()
+    }
+
+    static func checkMenuMarks() {
+        for folded in [false, true] {
+            let image = MenuMark.image(folded: folded)
+            guard image.isTemplate, image.size == NSSize(width: 18, height: 18),
+                  let bitmaps = image.representations as? [NSBitmapImageRep],
+                  bitmaps.map(\.pixelsWide).sorted() == [18, 36]
+            else { fail("Expected pre-rasterized 1x and 2x MenuMark templates") }
+
+            for bitmap in bitmaps {
+                let scale = bitmap.pixelsWide / 18
+                func alpha(_ x: Int, _ y: Int) -> CGFloat {
+                    bitmap.colorAt(x: x * scale, y: y * scale)?.alphaComponent ?? -1
+                }
+                // Both eyes and the space below them invert. The exposed shadow stays put.
+                guard bitmap.pixelsHigh == bitmap.pixelsWide, bitmap.hasAlpha,
+                      alpha(7, 7) == (folded ? 1 : 0), alpha(11, 8) == (folded ? 1 : 0),
+                      alpha(9, 12) == (folded ? 0 : 1),
+                      (0.30...0.38).contains(alpha(15, 10)), (0.30...0.38).contains(alpha(8, 16))
+                else { fail("Unexpected MenuMark alpha at \(scale)x (folded: \(folded))") }
+            }
+        }
     }
 
     static func checkSettings(_ controller: AppController, _ window: NSWindow, _ content: SettingsViewController) async {

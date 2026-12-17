@@ -21,6 +21,8 @@ The background and eyes use **#08080A**. The ghost and lettering use **#FFFFFF**
 
 All app sizes use flat artwork. The `fill` on `id="icon-shadow"` in [icon.svg](icon.svg) controls the app icon’s shadow independently of the other artwork. The [asset catalog](../macos/obake/Assets.xcassets) contains 1× and 2× PNGs for 16, 32, 128, 256 and 512 pt app icons. Both menu bar states use 18 and 36 px masks with transparency. AppKit tints the masks through `NSImage.isTemplate`.
 
+The menu bar templates use the same silhouette and 12-unit offset as the logo. On their 174-unit canvas the shadow sits 1.24 pt to the right and below the ghost at 35% opacity. Subtracting the entire ghost from the shadow keeps the expanded eyes and the space inside the folded outline clear.
+
 Xcode compiles the catalog. The [Command Line Tools build](../scripts/build-app-clt.sh) uses the same PNGs to create an ICNS file and two pairs of template images. Neither build requires Python.
 
 To regenerate the app images, preview sheet and [alternate halftone lockup](lockup-halftone.png), install Cairo and run the following from the repository root.
