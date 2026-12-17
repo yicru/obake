@@ -189,6 +189,7 @@ struct StatusWindow: Equatable, Sendable {
     }
 
     @MainActor static func discover(_ targets: [Self]) async -> [CGWindowID: pid_t] {
+        guard AXIsProcessTrusted(), !Task.isCancelled else { return [:] }
         let applications = NSWorkspace.shared.runningApplications.compactMap { app -> pid_t? in
             guard app.activationPolicy != .prohibited, !app.isTerminated,
                   app.processIdentifier != getpid() else { return nil }
@@ -197,16 +198,19 @@ struct StatusWindow: Equatable, Sendable {
         return await resolve(targets, applications: applications)
     }
 
-    private static func resolve(_ targets: [Self], applications: [pid_t]) async -> [CGWindowID: pid_t] {
-        guard AXIsProcessTrusted(), !Task.isCancelled else { return [:] }
+    static func resolve(_ targets: [Self], applications: [pid_t],
+                        snapshot: () -> [Self] = { read() },
+                        collect: ([pid_t], ContinuousClock.Instant) async -> [(pid_t, [CGRect])] = collectFrames)
+        async -> [CGWindowID: pid_t] {
         // A normal-width open can cross a fold. Collect AX frames first, then
         // match against the new coordinates without a fixed settling delay.
         let deadline = ContinuousClock.now + .milliseconds(75)
-        let frames = await collectFrames(applications, deadline: deadline)
+        let frames = await collect(applications, deadline)
         guard !Task.isCancelled else { return [:] }
-        guard targets.contains(where: { $0.onScreen }) else { return uniqueOwners(frames, in: targets) }
+        // Even already ordered-out replicas can move with the divider.
+        // Recheck geometry on every AX miss, including an all-offscreen set.
         let hosts = Dictionary(targets.map { ($0.id, $0.pid) }, uniquingKeysWith: { first, _ in first })
-        let live = read().filter { hosts[$0.id] == $0.pid }
+        let live = snapshot().filter { hosts[$0.id] == $0.pid }
         // If the divider moved during discovery, verify the handful of
         // candidates at their new slots. Never cache a stale coordinate match.
         let moved = live.contains { window in
@@ -214,7 +218,7 @@ struct StatusWindow: Equatable, Sendable {
         }
         if moved {
             let candidates = frames.map(\.0)
-            let refreshed = await collectFrames(candidates, deadline: deadline)
+            let refreshed = await collect(candidates, deadline)
             return uniqueOwners(refreshed, in: live)
         }
         return uniqueOwners(frames, in: live)

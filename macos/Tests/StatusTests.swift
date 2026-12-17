@@ -106,6 +106,21 @@ struct StatusTests {
         #expect(!replica.matches(.zero))
     }
 
+    @Test func alreadyOrderedOutReplicasStillMoveDuringDiscovery() async {
+        let before = [item(1, 1200), item(2, 1150), item(3, 1100)]
+        let after = [item(1, -220), item(2, -270, pid: 99)]
+        let owners = await StatusWindow.resolve(before, applications: [42, 43, 44], snapshot: { after }) {
+            applications, _ in
+            if applications.count == 3 {
+                // The first AX response raced the fold. Another app occupies
+                // the old slot, and one candidate exposes no status extras.
+                return [(42, [after[0].frame]), (43, [before[0].frame])]
+            }
+            return [(42, [after[0].frame]), (43, [after[1].frame, before[2].frame])]
+        }
+        #expect(owners == [1: 42])
+    }
+
     @Test func rejectsAmbiguousAXOwnersAndOverlappingSlots() {
         let left = item(1, -220)
         let right = item(2, -180)
