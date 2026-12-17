@@ -119,6 +119,11 @@ enum WindowTests {
 
         await click("sidebar.general", in: window)
         checkTitle(window, "pane.general")
+        guard window.toolbar?.items.contains(where: { $0.itemIdentifier == .toggleSidebar }) != true,
+              let restore = ControlProbe.rect("general.restore", in: window),
+              let quit = ControlProbe.rect("general.quit", in: window),
+              abs(restore.maxX - quit.maxX) <= 1, quit.maxY < restore.minY
+        else { fail("Unexpected sidebar toggle or misaligned General actions") }
         guard ControlProbe.rect("settings.updates", in: window) != nil,
               ControlProbe.rect("settings.check", in: window) != nil, controller.preferences.updatesIfLoaded == nil
         else { fail("Missing General controls or eager Sparkle startup") }
@@ -291,6 +296,13 @@ enum WindowTests {
         guard content.model.inline, content.model.permissions.isEmpty,
               frame.width == AppWindow.settingsSize.width, frame.height <= AppWindow.settingsSize.height
         else { fail("Expected Inline and stable settings size at \(frame)") }
+        guard let notch = ControlProbe.rect("diagram.notch.inline", in: settings),
+              let icons = ControlProbe.rect("diagram.inlineIcons", in: settings),
+              !notch.isEmpty, !icons.isEmpty else { fail("Missing inline menu bar diagram") }
+        // Measure the symbol frames, which include padding around the glyphs.
+        let gap = icons.minX - notch.maxX
+        guard gap >= 1 else { fail("Inline symbols too close to the notch: \(gap) pt") }
+        print("Inline symbol frame clears the notch by \(gap) pt")
         controller.toggle()
         guard controller.panel == nil, controller.session.divider == .wide else { fail("Inline regression") }
         controller.toggle()

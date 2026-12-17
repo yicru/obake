@@ -76,6 +76,7 @@
 "recovery.move" = "⌘ キーを押しながら、区切りとお化けの印をノッチから離して右へドラッグします。";
 "recovery.moveTitle" = "3. ノッチを避ける";
 "general.version" = "バージョン %@";
+"general.menuBarApp" = "メニューバーアプリ";
 "settings.updates" = "アップデートを自動で確認";
 "login.title" = "ログイン時に起動";
 "login.approval" = "ログイン時の起動は承認待ちです。「一般」の「ログイン項目と機能拡張」で許可してください。";

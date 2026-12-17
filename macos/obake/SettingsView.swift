@@ -117,6 +117,7 @@ final class SettingsViewController: NSHostingController<SettingsView> {
 
 struct SettingsView: View {
     @ObservedObject var model: SettingsModel
+    @Environment(\.appearsActive) private var appearsActive
     private var preferences: Preferences { model.preferences }
     private var app: AppController? { model.app }
 
@@ -132,7 +133,7 @@ struct SettingsView: View {
                         if pane == .permissions && model.needsAccess {
                             Spacer()
                             Image(systemName: "exclamationmark.circle.fill")
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(model.pane == pane && appearsActive ? Color.white : Color.orange)
                                 .accessibilityLabel(Text("permissions.required"))
                         }
                     }
@@ -143,6 +144,7 @@ struct SettingsView: View {
             }
             .listStyle(.sidebar)
             .navigationSplitViewColumnWidth(210)
+            .toolbar(removing: .sidebarToggle)
         } detail: {
             Form {
                 switch model.pane {
@@ -336,7 +338,7 @@ struct SettingsView: View {
                     Image(systemName: "cloud")
                     Image(systemName: "bell")
                     Spacer()
-                    SwiftUI.Divider().frame(height: 20)
+                    Capsule().fill(.tint).frame(width: 2, height: 20)
                     Text("guide.divider").foregroundStyle(Color.accentColor)
                     Spacer()
                     Image(systemName: "wifi")
@@ -436,8 +438,7 @@ struct SettingsView: View {
             }
         }
         Section {
-            HStack {
-                Spacer()
+            LabeledContent("general.menuBarApp") {
                 Button("menu.quit") { app?.quit() }
                     .controlIdentifier("general.quit")
             }
@@ -492,9 +493,10 @@ private struct LayoutChoice: View {
     // Three miniature menu bars. Only the position of the hidden items changes.
     private var diagram: some View {
         VStack(alignment: .trailing, spacing: 3) {
-            HStack(spacing: 3) {
+            // Keep all four inline symbols clear of the centered camera housing.
+            HStack(spacing: 1) {
                 Spacer()
-                if layout == .inline { sampleIcons }
+                if layout == .inline { sampleIcons.controlIdentifier("diagram.inlineIcons") }
                 Image(systemName: "wifi")
                 Image(systemName: "battery.75percent")
             }
@@ -503,7 +505,9 @@ private struct LayoutChoice: View {
             .background(Color(nsColor: .controlBackgroundColor))
             .overlay(alignment: .top) {
                 RoundedRectangle(cornerRadius: 2)
+                    .fill(.black)
                     .frame(width: 17, height: 8)
+                    .controlIdentifier("diagram.notch." + layout.rawValue)
                     .offset(y: -2)
             }
             if layout == .bar {
@@ -529,7 +533,7 @@ private struct LayoutChoice: View {
     }
 
     private var sampleIcons: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 2) {
             Image(systemName: "cloud")
             Image(systemName: "bell")
         }

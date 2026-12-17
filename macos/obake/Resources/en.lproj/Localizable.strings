@@ -76,6 +76,7 @@
 "recovery.move" = "Hold ⌘ and drag the divider and the ghost farther right, away from the notch.";
 "recovery.moveTitle" = "3. Move past the notch";
 "general.version" = "Version %@";
+"general.menuBarApp" = "Menu Bar App";
 "settings.updates" = "Automatically Check for Updates";
 "login.title" = "Open at Login";
 "login.approval" = "Allow obake to open at login in System Settings under General → Login Items & Extensions.";
