@@ -37,6 +37,7 @@ struct StatusWindow: Equatable, Sendable {
     let pid: pid_t
     let frame: CGRect
     let onScreen: Bool
+    var ownerName: String?
 
     static func read() -> [Self] {
         guard let windows = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID)
@@ -50,7 +51,8 @@ struct StatusWindow: Equatable, Sendable {
                   let frame = CGRect(dictionaryRepresentation: bounds),
                   !frame.isEmpty else { return nil }
             return Self(id: id, pid: pid, frame: frame,
-                        onScreen: window[kCGWindowIsOnscreen as String] as? Bool == true)
+                        onScreen: window[kCGWindowIsOnscreen as String] as? Bool == true,
+                        ownerName: window[kCGWindowOwnerName as String] as? String)
         }
     }
 
@@ -146,60 +148,109 @@ struct StatusWindow: Equatable, Sendable {
             && rect.width <= frame.width + 8 && rect.height <= frame.height + 8
     }
 
-    private static func extras(in pid: pid_t) -> [(AXUIElement, CGRect)] {
+    private static func extras(in pid: pid_t, discoveryTimeout: Float? = nil) -> [(AXUIElement, CGRect)] {
+        let timeout = discoveryTimeout ?? 0.12
         let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, 0.12)
+        AXUIElementSetMessagingTimeout(app, timeout)
         guard let extras = attribute(app, kAXExtrasMenuBarAttribute),
               CFGetTypeID(extras) == AXUIElementGetTypeID() else { return [] }
         let bar = extras as! AXUIElement
-        AXUIElementSetMessagingTimeout(bar, 0.12)
+        AXUIElementSetMessagingTimeout(bar, timeout)
         guard let children = attribute(bar, kAXChildrenAttribute) as? [AXUIElement] else { return [] }
         return children.compactMap { element in
             guard !Task.isCancelled else { return nil }
-            AXUIElementSetMessagingTimeout(element, 0.12)
-            var point = CGPoint.zero
-            var size = CGSize.zero
+            AXUIElementSetMessagingTimeout(element, timeout)
+            // One IPC for both attributes on discovery. Keep the original
+            // reads for activation and clients without batch support.
+            if discoveryTimeout != nil {
+                var values: CFArray?
+                let attributes = [kAXPositionAttribute, kAXSizeAttribute] as CFArray
+                let status = AXUIElementCopyMultipleAttributeValues(element, attributes, [], &values)
+                if status == .cannotComplete { return nil }
+                if status == .success, let pair = values as? [AnyObject], pair.count == 2,
+                   let frame = rect(position: pair[0], dimensions: pair[1]) {
+                    return (element, frame)
+                }
+            }
             guard let position = attribute(element, kAXPositionAttribute),
                   let dimensions = attribute(element, kAXSizeAttribute),
-                  CFGetTypeID(position) == AXValueGetTypeID(),
-                  CFGetTypeID(dimensions) == AXValueGetTypeID(),
-                  AXValueGetValue(position as! AXValue, .cgPoint, &point),
-                  AXValueGetValue(dimensions as! AXValue, .cgSize, &size) else { return nil }
-            return (element, CGRect(origin: point, size: size))
+                  let frame = rect(position: position, dimensions: dimensions) else { return nil }
+            return (element, frame)
         }
     }
 
-    static func resolve(_ targets: [Self], applications: [pid_t]) async -> [CGWindowID: pid_t] {
-        guard AXIsProcessTrusted(), !Task.isCancelled else { return [:] }
-        // The divider can have moved since the user opened the panel.
-        let live = read().filter { window in
-            targets.contains { $0.id == window.id && $0.pid == window.pid }
+    private static func rect(position: CFTypeRef, dimensions: CFTypeRef) -> CGRect? {
+        var point = CGPoint.zero
+        var size = CGSize.zero
+        guard CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(dimensions) == AXValueGetTypeID(),
+              AXValueGetValue(position as! AXValue, .cgPoint, &point),
+              AXValueGetValue(dimensions as! AXValue, .cgSize, &size) else { return nil }
+        return CGRect(origin: point, size: size)
+    }
+
+    @MainActor static func discover(_ targets: [Self]) async -> [CGWindowID: pid_t] {
+        let applications = NSWorkspace.shared.runningApplications.compactMap { app -> pid_t? in
+            guard app.activationPolicy != .prohibited, !app.isTerminated,
+                  app.processIdentifier != getpid() else { return nil }
+            return app.processIdentifier
         }
-        guard !live.isEmpty else { return [:] }
-        // Bound concurrent IPC. Pass only values back to the panel, never AX objects.
-        return await withTaskGroup(of: [(CGWindowID, pid_t)].self) { group in
-            for offset in 0..<4 {
+        return await resolve(targets, applications: applications)
+    }
+
+    private static func resolve(_ targets: [Self], applications: [pid_t]) async -> [CGWindowID: pid_t] {
+        guard AXIsProcessTrusted(), !Task.isCancelled else { return [:] }
+        // A normal-width open can cross a fold. Collect AX frames first, then
+        // match against the new coordinates without a fixed settling delay.
+        let deadline = ContinuousClock.now + .milliseconds(75)
+        let frames = await collectFrames(applications, deadline: deadline)
+        guard !Task.isCancelled else { return [:] }
+        guard targets.contains(where: { $0.onScreen }) else { return uniqueOwners(frames, in: targets) }
+        let hosts = Dictionary(targets.map { ($0.id, $0.pid) }, uniquingKeysWith: { first, _ in first })
+        let live = read().filter { hosts[$0.id] == $0.pid }
+        // If the divider moved during discovery, verify the handful of
+        // candidates at their new slots. Never cache a stale coordinate match.
+        let moved = live.contains { window in
+            targets.contains { $0.id == window.id && $0.frame != window.frame }
+        }
+        if moved {
+            let candidates = frames.map(\.0)
+            let refreshed = await collectFrames(candidates, deadline: deadline)
+            return uniqueOwners(refreshed, in: live)
+        }
+        return uniqueOwners(frames, in: live)
+    }
+
+    private static func collectFrames(_ applications: [pid_t], deadline: ContinuousClock.Instant) async
+        -> [(pid_t, [CGRect])] {
+        await withTaskGroup(of: (pid_t, [CGRect]).self) { group in
+            var result: [(pid_t, [CGRect])] = []
+            for (index, pid) in applications.enumerated() {
+                if index >= 8, let next = await group.next(), !next.1.isEmpty { result.append(next) }
+                guard !Task.isCancelled else { break }
                 group.addTask {
-                    var pairs: [(CGWindowID, pid_t)] = []
-                    for index in stride(from: offset, to: applications.count, by: 4) {
-                        guard !Task.isCancelled else { break }
-                        let pid = applications[index]
-                        for (_, frame) in extras(in: pid) {
-                            let windows = live.filter { $0.matches(frame) }
-                            if windows.count == 1, let window = windows.first, pid != window.pid {
-                                pairs.append((window.id, pid))
-                            }
-                        }
-                    }
-                    return pairs
+                    guard !Task.isCancelled else { return (pid, []) }
+                    // Soft budget: shorten IPC timeouts for stragglers, but
+                    // don't omit apps or accept the first of ambiguous matches.
+                    let timeout: Float = ContinuousClock.now < deadline ? 0.03 : 0.01
+                    return (pid, extras(in: pid, discoveryTimeout: timeout).map(\.1))
                 }
             }
-            var owners: [CGWindowID: Set<pid_t>] = [:]
-            for await pairs in group {
-                for (id, pid) in pairs { owners[id, default: []].insert(pid) }
-            }
-            return owners.compactMapValues { $0.count == 1 ? $0.first : nil }
+            for await next in group where !next.1.isEmpty { result.append(next) }
+            return result
         }
+    }
+
+    static func uniqueOwners(_ frames: [(pid_t, [CGRect])], in live: [Self]) -> [CGWindowID: pid_t] {
+        var owners: [CGWindowID: Set<pid_t>] = [:]
+        for (pid, rectangles) in frames {
+            for rect in rectangles {
+                let matches = live.filter { $0.matches(rect) }
+                if matches.count == 1, let match = matches.first, pid != match.pid {
+                    owners[match.id, default: []].insert(pid)
+                }
+            }
+        }
+        return owners.compactMapValues { $0.count == 1 ? $0.first : nil }
     }
 
     enum Activation { case sent, unsupported, uncertain, unavailable }
@@ -264,47 +315,47 @@ struct PanelItem {
     }
 
     @MainActor init(window: StatusWindow, position: Int) {
-        self.window = window
-        let app = NSRunningApplication(processIdentifier: window.sourcePID ?? window.pid)
-        let unresolved = window.sourcePID == nil && app?.bundleIdentifier?.lowercased() == "com.apple.controlcenter"
-        let image: NSImage?
-        if !unresolved, let owner = app?.localizedName ?? app?.bundleIdentifier {
-            name = owner
-            image = app?.icon
+        if let owner = PanelOwner.lookup(window.sourcePID ?? window.pid,
+                                         ownerName: window.sourcePID == nil ? window.ownerName : nil) {
+            self.init(window: window, name: owner.name, icon: owner.icon)
         } else {
-            // Keep unidentified items distinct while AX resolves and if it fails.
-            name = formatted("panel.unknown", position)
-            image = NSImage(systemSymbolName: "\(position).circle", accessibilityDescription: name)
+            self.init(unknown: window, position: position)
         }
-        let fallback = image ?? NSImage(systemSymbolName: "app", accessibilityDescription: name)
-        icon = fallback?.copy() as? NSImage ?? NSApp.applicationIconImage
-        icon.size = NSSize(width: 18, height: 18)
+    }
+
+    @MainActor init(unknown window: StatusWindow, position: Int) {
+        let name = formatted("panel.unknown", position)
+        let icon = NSImage(systemSymbolName: "\(position).circle", accessibilityDescription: name)
+            ?? NSImage(systemSymbolName: "app", accessibilityDescription: name)
+        self.init(window: window, name: name, icon: icon ?? NSApp.applicationIconImage)
     }
 }
 
 /// The only capture path. No stream, display capture, disk cache or refresh timer.
 /// Use a window-specific filter even for items pushed outside the display.
 enum StatusSnapshots {
-    static func load(_ targets: [StatusWindow], deliver: @MainActor (CGWindowID, CGImage) -> Void) async {
+    static func load(_ targets: [StatusWindow]) async -> [CGWindowID: CGImage] {
         guard !targets.isEmpty, !Task.isCancelled, PanelPermission.recording.granted,
               let content = try? await SCShareableContent.excludingDesktopWindows(
                 true, onScreenWindowsOnly: false
-              ) else { return }
+              ) else { return [:] }
+        let windows = Dictionary(content.windows.map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
+        var images: [CGWindowID: CGImage] = [:]
         for target in targets {
-            guard !Task.isCancelled else { return }
-            guard let window = content.windows.first(where: {
-                $0.windowID == target.id && $0.owningApplication?.processID == target.pid
-            }) else { continue }
+            guard !Task.isCancelled else { return [:] }
+            guard let window = windows[target.id], window.owningApplication?.processID == target.pid else { continue }
             let config = SCStreamConfiguration()
-            config.width = min(256, max(1, Int(window.frame.width * 2)))
-            config.height = min(80, max(1, Int(window.frame.height * 2)))
+            let scale = 36 / max(1, window.frame.width, window.frame.height)
+            config.width = max(1, Int((window.frame.width * scale).rounded()))
+            config.height = max(1, Int((window.frame.height * scale).rounded()))
             config.showsCursor = false
             config.ignoreShadowsSingleWindow = true
             let filter = SCContentFilter(desktopIndependentWindow: window)
             guard let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config),
                   !Task.isCancelled, hasContent(image) else { continue }
-            await deliver(target.id, image)
+            images[target.id] = image
         }
+        return images
     }
 
     // Reject fully transparent and solid placeholder images returned for hidden windows.

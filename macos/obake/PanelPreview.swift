@@ -60,7 +60,7 @@ final class PanelPreview: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.appearance = NSApp.appearance
         window.delegate = self
         NSApp.activate(ignoringOtherApps: true)
-        // Bypass present(), which would try to resolve and capture live items.
+        // Bypass present(), which would try to capture live items.
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
     }

@@ -66,8 +66,8 @@ final class PanelModel: ObservableObject {
     let options: ExpansionPreferences
     let accessibility: Bool
     let unavailable: Bool
-    @Published var items: [PanelItem]
-    @Published var snapshots: [CGWindowID: NSImage] = [:]
+    let items: [PanelItem]
+    @Published var snapshots: [CGWindowID: NSImage]
     @Published var selection: ItemSelection
     @Published var hover: Int?
     @Published var query = "" {
@@ -87,12 +87,14 @@ final class PanelModel: ObservableObject {
     }
     var settingsTitle: String { String(localized: accessibility ? "menu.settings" : "login.systemSettings") }
 
-    init(options: ExpansionPreferences, items: [PanelItem], accessibility: Bool, unavailable: Bool) {
+    init(options: ExpansionPreferences, items: [PanelItem], snapshots: [CGWindowID: NSImage],
+         accessibility: Bool, unavailable: Bool) {
         self.options = options
         self.accessibility = accessibility
         self.unavailable = unavailable
         let visibleItems = accessibility ? items : []
         self.items = visibleItems
+        self.snapshots = accessibility ? snapshots : [:]
         selection = ItemSelection(visibleItems.map(\.name))
     }
 
@@ -330,8 +332,6 @@ final class ExpansionPanel: GlassPanel {
     private let availableFrame: CGRect
     private let menuAnchor: CGPoint
     private var targetFrame: NSRect
-    private var discovery: Task<Void, Never>?
-    private var pendingChoice: Int?
     private var snapshots: Task<Void, Never>?
     private var tooltipDelay: Task<Void, Never>?
     private var tooltip: GlassPanel?
@@ -363,11 +363,12 @@ final class ExpansionPanel: GlassPanel {
                   accessibility: accessibility, unavailable: unavailable)
     }
 
-    init(options: ExpansionPreferences, items: [PanelItem], visible: CGRect, anchor: CGPoint,
-         accessibility: Bool, unavailable: Bool = false) {
+    init(options: ExpansionPreferences, items: [PanelItem], snapshots: [CGWindowID: NSImage] = [:],
+         visible: CGRect, anchor: CGPoint, accessibility: Bool, unavailable: Bool = false) {
         availableFrame = visible
         menuAnchor = anchor
-        model = PanelModel(options: options, items: items, accessibility: accessibility, unavailable: unavailable)
+        model = PanelModel(options: options, items: items, snapshots: snapshots,
+                           accessibility: accessibility, unavailable: unavailable)
         targetFrame = PanelPlacement.frame(size: model.size, visible: visible, anchor: anchor)
         super.init(surface: targetFrame)
         title = String(localized: "layout.title")
@@ -375,44 +376,19 @@ final class ExpansionPanel: GlassPanel {
         host(ExpansionMenu(model: model), capsule: options.layout == .bar && !model.items.isEmpty)
     }
 
-    func present() {
+    func present(cache: PanelItemCache, capture: [StatusWindow]) {
         makeKeyAndOrderFront(nil)
-        guard !model.items.isEmpty else { return }
-        let targets = model.items.map(\.window)
-        resolveOwners(targets)
+        guard !capture.isEmpty else { return }
         snapshots = Task { [weak self] in
-            await StatusSnapshots.load(targets) { [weak self] id, image in
-                guard let self, !closing else { return }
+            let images = await StatusSnapshots.load(capture)
+            guard !Task.isCancelled, let self, !closing, PanelPermission.recording.granted else { return }
+            let icons = images.mapValues { image in
                 let scale = 18 / CGFloat(max(image.width, image.height))
-                let size = NSSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
-                model.snapshots[id] = NSImage(cgImage: image, size: size)
+                return NSImage(cgImage: image, size: NSSize(width: CGFloat(image.width) * scale,
+                                                          height: CGFloat(image.height) * scale))
             }
-        }
-    }
-
-    private func resolveOwners(_ targets: [StatusWindow]) {
-        guard !targets.isEmpty, PanelPermission.accessibility.granted else { return }
-        let applications = NSWorkspace.shared.runningApplications.compactMap { app -> pid_t? in
-            guard app.activationPolicy != .prohibited, !app.isTerminated,
-                  app.processIdentifier != getpid() else { return nil }
-            return app.processIdentifier
-        }
-        discovery = Task { [weak self] in
-            if targets.contains(where: { $0.onScreen }) { try? await Task.sleep(for: .milliseconds(100)) }
-            let owners = await StatusWindow.resolve(targets, applications: applications)
-            guard !Task.isCancelled, let self, !closing else { return }
-            discovery = nil
-            var resolved = model.items
-            for index in resolved.indices {
-                var window = resolved[index].window
-                guard let pid = owners[window.id] else { continue }
-                window.sourcePID = pid
-                resolved[index] = PanelItem(window: window, position: index + 1)
-            }
-            model.items = resolved
-            model.selection.updateNames(resolved.map(\.name), query: model.query)
-            resizeList()
-            if let pendingChoice { onChoose?(resolved[pendingChoice].window) }
+            cache.record(icons, for: capture)
+            if !icons.isEmpty { model.snapshots.merge(icons) { _, new in new } }
         }
     }
 
@@ -437,7 +413,6 @@ final class ExpansionPanel: GlassPanel {
     }
 
     fileprivate func filterChanged() {
-        pendingChoice = nil
         resizeList()
     }
 
@@ -504,8 +479,7 @@ final class ExpansionPanel: GlassPanel {
 
     fileprivate func choose(_ index: Int) {
         guard !closing, model.selection.matches.contains(index) else { return }
-        if discovery != nil { pendingChoice = index }
-        else { onChoose?(model.items[index].window) }
+        onChoose?(model.items[index].window)
     }
 
     override func resignKey() {
@@ -516,8 +490,6 @@ final class ExpansionPanel: GlassPanel {
     override func close() {
         guard !closing else { return }
         closing = true
-        discovery?.cancel()
-        discovery = nil
         snapshots?.cancel()
         snapshots = nil
         updateTooltip(nil)

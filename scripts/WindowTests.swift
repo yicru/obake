@@ -239,12 +239,46 @@ enum WindowTests {
         print("Sidebar layout passed (\(Bundle.main.preferredLocalizations.first ?? "unknown"))")
     }
 
+    // Simulate ten Control Center replicas without AX or recording rights.
+    // Observe exactly what the first hosting view receives on both opens.
+    static func checkInitialItems(visible: CGRect, anchor: CGPoint) async {
+        let apps = PanelPreview.samples()
+        let windows = apps.map(\.window)
+        var scans = 0
+        let cache = PanelItemCache(lookup: { pid, _ in
+            guard pid != getpid(), let index = windows.firstIndex(where: { pid_t($0.id) == pid }) else { return nil }
+            return PanelOwner(name: apps[index].name, icon: apps[index].icon)
+        }, resolve: { targets in
+            scans += 1
+            return Dictionary(uniqueKeysWithValues: targets.map { ($0.id, pid_t($0.id)) })
+        })
+        for layout in [ExpansionLayout.list, .bar] {
+            var options = ExpansionPreferences()
+            options.layout = layout
+            var panel: ExpansionPanel?
+            let task = cache.prepare(windows) { items in
+                guard panel == nil else { fail("Published multiple initial models") }
+                panel = ExpansionPanel(options: options, items: items, visible: visible, anchor: anchor,
+                                       accessibility: true)
+            }
+            if layout == .bar, task != nil { fail("Reopening the panel repeated AX discovery") }
+            await task?.value
+            guard let panel, scans == 1, panel.model.items.map(\.name) == apps.map(\.name),
+                  zip(panel.model.items, apps).allSatisfy({ $0.icon === $1.icon })
+            else { fail("First frame did not contain resolved names and icons in \(layout)") }
+            panel.close()
+            guard panel.contentView == nil else { fail("Cache kept panel content alive") }
+        }
+        print("First presentation resolved 10 replicas, second presentation reused all 10")
+    }
+
     static func checkPanelContent() async {
         guard PanelPreview(environment: [:]) == nil,
               PanelPreview(environment: ["OBAKE_PREVIEW_PANEL": "invalid"]) == nil
         else { fail("Preview must be opt-in") }
         let visible = NSScreen.screens[0].visibleFrame.insetBy(dx: 8, dy: 8)
         let anchor = CGPoint(x: visible.maxX - 20, y: visible.maxY - 10)
+        await checkInitialItems(visible: visible, anchor: anchor)
         for mode in PanelPreview.Mode.allCases {
             guard let preview = PanelPreview(environment: ["OBAKE_PREVIEW_PANEL": mode.rawValue])
             else { fail("No preview for \(mode)") }
