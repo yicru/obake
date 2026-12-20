@@ -37,7 +37,7 @@
 "permissions.forPanels" = "フローティングバーと縦リストに必須";
 "permissions.optional" = "任意";
 "permissions.axDetail" = "隠した項目を探して開くために使います。メニューバーでの展開には不要です。";
-"permissions.recordingDetail" = "許可すると、パネルを開いたときだけメニューバーのアイコンを取得します。許可しなくてもアプリのアイコンを表示できます。";
+"permissions.recordingDetail" = "許可すると、起動時を含む折りたたみ直前とパネルを開くときにメニューバーのアイコンを取得します。未許可でもアプリアイコンを表示できます。";
 "permissions.granted" = "許可済み";
 "permissions.off" = "未許可";
 "permissions.required" = "アクセシビリティの許可が必要です";

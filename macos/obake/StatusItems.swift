@@ -497,14 +497,14 @@ struct PanelItem {
 
 /// The only capture path. No stream, display capture, disk cache or refresh timer.
 /// Use a window-specific filter even for items pushed outside the display.
-enum StatusSnapshots {
-    enum Style { case original, template }
-    struct Snapshot {
+struct StatusSnapshots {
+    enum Style: Sendable { case original, template }
+    struct Snapshot: Sendable {
         let image: CGImage
         let style: Style
 
         @MainActor func icon() -> NSImage {
-            let scale = 18 / CGFloat(max(image.width, image.height))
+            let scale = min(36 / CGFloat(image.width), 18 / CGFloat(image.height))
             let icon = NSImage(cgImage: image, size: NSSize(width: CGFloat(image.width) * scale,
                                                            height: CGFloat(image.height) * scale))
             icon.isTemplate = style == .template
@@ -512,50 +512,111 @@ enum StatusSnapshots {
         }
     }
 
-    static func load(_ targets: [StatusWindow]) async -> [CGWindowID: Snapshot] {
-        guard !targets.isEmpty, !Task.isCancelled, PanelPermission.recording.granted,
+    typealias Results = AsyncStream<(CGWindowID, Snapshot)>
+    typealias Capture = @Sendable ([StatusWindow], Results.Continuation) async -> Void
+    var permitted: @Sendable () -> Bool = {
+        PanelPermission.accessibility.granted && PanelPermission.recording.granted
+    }
+    var capture: Capture = { await captureWindows($0, $1) }
+
+    // ScreenCaptureKit calls need not respond to cancellation. Finish the
+    // results independently so a slow window cannot hold up the divider or
+    // discard the other windows that have already delivered their images.
+    func load(_ targets: [StatusWindow], timeout: Duration) -> Results {
+        Results { output in
+            guard !targets.isEmpty, !Task.isCancelled, permitted() else {
+                output.finish()
+                return
+            }
+            let deadline = ContinuousClock.now + timeout
+            let worker = Task.detached(priority: .userInitiated) {
+                if !Task.isCancelled { await capture(targets, output) }
+                output.finish()
+            }
+            let timer = Task {
+                try? await Task.sleep(until: deadline, clock: .continuous)
+                if !Task.isCancelled { output.finish() }
+            }
+            output.onTermination = { _ in
+                worker.cancel()
+                timer.cancel()
+            }
+        }
+    }
+
+    private static func captureWindows(_ targets: [StatusWindow], _ output: Results.Continuation) async {
+        guard !Task.isCancelled, PanelPermission.recording.granted,
               let content = try? await SCShareableContent.excludingDesktopWindows(
                 true, onScreenWindowsOnly: false
-              ) else { return [:] }
+              ), !Task.isCancelled else { return }
         let windows = Dictionary(content.windows.map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
-        var images: [CGWindowID: Snapshot] = [:]
-        for target in targets {
-            guard !Task.isCancelled else { return [:] }
-            guard let window = windows[target.id], window.owningApplication?.processID == target.pid else { continue }
-            let config = SCStreamConfiguration()
-            let scale = 36 / max(1, window.frame.width, window.frame.height)
-            config.width = max(1, Int((window.frame.width * scale).rounded()))
-            config.height = max(1, Int((window.frame.height * scale).rounded()))
-            config.showsCursor = false
-            config.ignoreShadowsSingleWindow = true
-            let filter = SCContentFilter(desktopIndependentWindow: window)
-            guard let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config),
-                  !Task.isCancelled, let style = style(image) else { continue }
-            images[target.id] = Snapshot(image: image, style: style)
+        await withTaskGroup(of: Void.self) { group in
+            var pending = targets.makeIterator()
+            func enqueue() {
+                guard !Task.isCancelled, let target = pending.next() else { return }
+                group.addTask {
+                    guard !Task.isCancelled, let window = windows[target.id],
+                          window.owningApplication?.processID == target.pid,
+                          PanelPermission.recording.granted else { return }
+                    let config = SCStreamConfiguration()
+                    let size = pixelSize(window.frame.size)
+                    config.width = Int(size.width)
+                    config.height = Int(size.height)
+                    config.scalesToFit = true
+                    config.showsCursor = false
+                    config.ignoreShadowsSingleWindow = true
+                    // Including offscreen windows in the enumeration alone
+                    // still clips their pixels at the originating display.
+                    config.ignoreGlobalClipSingleWindow = true
+                    config.shouldBeOpaque = false
+                    config.backgroundColor = .clear
+                    let filter = SCContentFilter(desktopIndependentWindow: window)
+                    guard let image = try? await SCScreenshotManager.captureImage(
+                        contentFilter: filter, configuration: config
+                    ), !Task.isCancelled, let snapshot = thumbnail(image) else { return }
+                    output.yield((target.id, snapshot))
+                }
+            }
+            for _ in 0..<8 { enqueue() }
+            while await group.next() != nil { enqueue() }
         }
-        return images
+    }
+
+    static func pixelSize(_ size: CGSize) -> CGSize {
+        let scale = min(72 / max(1, size.width), 36 / max(1, size.height))
+        return CGSize(width: max(1, (size.width * scale).rounded()),
+                      height: max(1, (size.height * scale).rounded()))
     }
 
     // Inspect premultiplied RGBA at icon size. A single different pixel can
     // be capture noise, including on an otherwise opaque placeholder.
-    static func style(_ image: CGImage) -> Style? {
-        guard let context = CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8,
-                                      bytesPerRow: 64, space: CGColorSpaceCreateDeviceRGB(),
+    static func thumbnail(_ image: CGImage) -> Snapshot? {
+        // Own a bounded copy even if the producer returns a larger surface.
+        // Downsampling again to a square can erase a single Retina hairline.
+        let size = pixelSize(CGSize(width: image.width, height: image.height))
+        let width = min(image.width, Int(size.width)), height = min(image.height, Int(size.height))
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue),
               let pixels = context.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
-        context.interpolationQuality = .medium
-        context.draw(image, in: CGRect(x: 0, y: 0, width: 16, height: 16))
-        var samples = [SIMD4<Int>]()
-        samples.reserveCapacity(256)
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let style = style(pixels, count: width * height),
+              let copy = context.makeImage() else { return nil }
+        return Snapshot(image: copy, style: style)
+    }
+
+    private static func style(_ pixels: UnsafePointer<UInt8>, count: Int) -> Style? {
+        func pixel(_ i: Int) -> SIMD4<Int> {
+            SIMD4(Int(pixels[i]), Int(pixels[i+1]), Int(pixels[i+2]), Int(pixels[i+3]))
+        }
         var total = SIMD4<Int>.zero
         var ink = 0, clear = 0
         var white = true, black = true
-        for i in stride(from: 0, to: 1024, by: 4) {
-            let rgba = SIMD4(Int(pixels[i]), Int(pixels[i+1]), Int(pixels[i+2]), Int(pixels[i+3]))
-            samples.append(rgba)
+        for i in stride(from: 0, to: count * 4, by: 4) {
+            let rgba = pixel(i)
             total &+= rgba
             if rgba.w < 32 { clear += 1 }
-            guard rgba.w >= 64 else { continue }
+            guard rgba.w >= 40 else { continue }
             ink += 1
             // Neutral glyphs on transparency can follow the panel's foreground
             // color. Preserve hues, gradients and two-tone artwork.
@@ -566,10 +627,10 @@ enum StatusSnapshots {
         }
         guard ink >= 3 else { return nil }
         if clear >= 3 && (white || black) { return .template }
-        let mean = total / 256
+        let mean = total / count
         var distinct = 0
-        for pixel in samples {
-            let difference = pixel &- mean
+        for i in stride(from: 0, to: count * 4, by: 4) {
+            let difference = pixel(i) &- mean
             if difference.max() >= 32 || difference.min() <= -32 { distinct += 1 }
             if distinct >= 3 { return .original }
         }

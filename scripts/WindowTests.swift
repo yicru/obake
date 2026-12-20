@@ -294,23 +294,35 @@ enum WindowTests {
         print("First presentation resolved 10 replicas, second presentation reused all 10")
     }
 
-    static func checkTemplateSnapshot() {
-        guard let context = CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8,
-                                      bytesPerRow: 64, space: CGColorSpaceCreateDeviceRGB(),
+    static func glyph(_ color: CGColor) -> StatusSnapshots.Snapshot {
+        guard let context = CGContext(data: nil, width: 36, height: 36, bitsPerComponent: 8,
+                                      bytesPerRow: 144, space: CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { fail("Could not create the white glyph fixture") }
-        context.setFillColor(CGColor(gray: 1, alpha: 1))
-        context.fill(CGRect(x: 4, y: 4, width: 8, height: 8))
-        guard let image = context.makeImage(), let style = StatusSnapshots.style(image)
-        else { fail("Discarded the white glyph") }
-        let icon = StatusSnapshots.Snapshot(image: image, style: style).icon()
-        for scheme in [ColorScheme.light, .dark] {
-            let view = PanelIcon(image: icon).foregroundStyle(.primary).environment(\.colorScheme, scheme)
-            guard let rendered = ImageRenderer(content: view).cgImage,
-                  let color = NSBitmapImageRep(cgImage: rendered).colorAt(x: rendered.width / 2, y: rendered.height / 2)?
-                    .usingColorSpace(.deviceRGB),
-                  color.alphaComponent > 0.8, scheme == .light ? color.brightnessComponent < 0.3 : color.brightnessComponent > 0.7
-            else { fail("Template snapshot did not follow \(scheme) appearance") }
+        else { fail("Could not create the 18 pt glyph fixture") }
+        context.setFillColor(color)
+        context.fill(CGRect(x: 8, y: 8, width: 20, height: 20))
+        guard let image = context.makeImage(), let snapshot = StatusSnapshots.thumbnail(image)
+        else { fail("Discarded the status glyph") }
+        return snapshot
+    }
+
+    static func checkTemplateSnapshot() {
+        let red = CGColor(red: 1, green: 0, blue: 0, alpha: 1)
+        for source in [CGColor.white, .black, red] {
+            let icon = glyph(source).icon()
+            for scheme in [ColorScheme.light, .dark] {
+                let view = PanelIcon(image: icon).foregroundStyle(.primary).environment(\.colorScheme, scheme)
+                guard let rendered = ImageRenderer(content: view).cgImage,
+                      let color = NSBitmapImageRep(cgImage: rendered).colorAt(x: rendered.width / 2, y: rendered.height / 2)?
+                        .usingColorSpace(.deviceRGB), color.alphaComponent > 0.8
+                else { fail("Missing glyph in \(scheme) appearance") }
+                if source == red {
+                    guard color.redComponent > 0.8, color.greenComponent < 0.2, color.blueComponent < 0.2
+                    else { fail("Recolored the app's status artwork") }
+                } else if scheme == .light ? color.brightnessComponent >= 0.3 : color.brightnessComponent <= 0.7 {
+                    fail("Template snapshot did not follow \(scheme) appearance")
+                }
+            }
         }
     }
 
@@ -425,6 +437,39 @@ enum WindowTests {
         filtered.model.query = ""
         guard filtered.frame == full else { fail("Clearing did not restore the full list") }
         filtered.close()
+    }
+
+    static func checkRefold(_ controller: AppController, fixture: StatusWindow) async {
+        let original = controller.panelSnapshot
+        let snapshotter = controller.snapshotter
+        defer {
+            controller.restore()
+            controller.panelSnapshot = original
+            controller.snapshotter = snapshotter
+        }
+        controller.restore()
+        try? await Task.sleep(for: .milliseconds(250))
+        let snapshot = glyph(.black)
+        controller.panelSnapshot = {
+            guard let live = fixture.current else { return [] }
+            return [StatusWindow(id: live.id, pid: .max, frame: live.frame,
+                                 onScreen: live.onScreen, ownerName: "Fixture")]
+        }
+        controller.snapshotter = StatusSnapshots(permitted: { true }, capture: { targets, output in
+            for target in targets where target.onScreen { output.yield((target.id, snapshot)) }
+        })
+        controller.toggle()
+        let deadline = Date(timeIntervalSinceNow: 2)
+        while controller.panel == nil && Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        guard let panel = controller.panel, controller.session.divider == .wide,
+              let icon = panel.model.snapshots[fixture.id], panel.model.icon(0).image === icon
+        else { fail("The first frame lost the visible fixture on refold") }
+        controller.restore()
+        guard controller.panelItems == nil, panel.model.snapshots.isEmpty, controller.session.divider == .normal
+        else { fail("Normal width retained a status snapshot") }
+        print("Re-fold captured the visible fixture and restore discarded it")
     }
 
     static func checkLaunchOpen(_ controller: AppController, fixture: StatusWindow) async {
@@ -555,6 +600,7 @@ enum WindowTests {
         help.close()
         guard controller.preferences.expansion.layout == .bar,
               controller.session.divider == .wide else { fail("Floating bar did not fold") }
+        await checkRefold(controller, fixture: original)
         await checkLaunchOpen(controller, fixture: original)
         await checkPanelRetry(controller)
         controller.toggle()

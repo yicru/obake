@@ -107,6 +107,12 @@ final class PanelModel: ObservableObject {
                       height: 2 * PanelStyle.barInset + PanelStyle.diameter)
     }
 
+    func icon(_ index: Int) -> PanelIcon {
+        let item = items[index]
+        guard let snapshot = snapshots[item.window.id] else { return PanelIcon(image: item.icon) }
+        return PanelIcon(image: snapshot, width: options.layout == .bar ? 28 : 20)
+    }
+
     func hover(_ index: Int, inside: Bool) {
         guard inside || hover == index else { return }
         hover = inside ? index : nil
@@ -161,14 +167,14 @@ private struct FilterField: View {
 
 struct PanelIcon: View {
     let image: NSImage
+    var width: CGFloat = 18
 
     var body: some View {
         Image(nsImage: image)
-            .renderingMode(image.isTemplate ? .template : nil)
+            .renderingMode(image.isTemplate ? .template : .original)
             .resizable()
             .scaledToFit()
-            .frame(width: 18, height: 18)
-            .clipShape(.rect(cornerRadius: 4))
+            .frame(width: width, height: 18)
             .accessibilityHidden(true)
     }
 }
@@ -280,11 +286,6 @@ private struct ExpansionMenu: View {
         .padding(PanelPlacement.inset)
     }
 
-    private func icon(_ index: Int) -> some View {
-        let item = model.items[index]
-        return PanelIcon(image: model.snapshots[item.window.id] ?? item.icon)
-    }
-
     private func row(_ index: Int) -> some View {
         let selected = (model.hover ?? model.selection.selected) == index
         let shape = RoundedRectangle(cornerRadius: PanelPlacement.innerRadius, style: .continuous)
@@ -292,7 +293,7 @@ private struct ExpansionMenu: View {
             model.panel?.choose(index)
         } label: {
             HStack(spacing: 8) {
-                icon(index)
+                model.icon(index).frame(width: 20)
                 Text(model.items[index].name).lineLimit(1).foregroundStyle(.primary)
             }
             .padding(.horizontal, 10)
@@ -318,7 +319,7 @@ private struct ExpansionMenu: View {
                     Button {
                         model.panel?.choose(index)
                     } label: {
-                        icon(index)
+                        model.icon(index)
                             .frame(width: PanelStyle.diameter, height: PanelStyle.diameter)
                             .contentShape(.circle)
                             .glassEffect(model.hover == index ? .regular.interactive() : .identity, in: .circle)
@@ -389,12 +390,29 @@ final class ExpansionPanel: GlassPanel {
         makeKeyAndOrderFront(nil)
         guard !capture.isEmpty else { return }
         snapshots = Task { [weak self] in
-            let images = await StatusSnapshots.load(capture)
-            guard !Task.isCancelled, let self, !closing, PanelPermission.recording.granted else { return }
-            let icons = images.mapValues { $0.icon() }
-            cache.record(icons, for: capture)
-            if !icons.isEmpty { model.snapshots.merge(icons) { _, new in new } }
+            var pending = Dictionary(capture.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for await (id, snapshot) in cache.snapshotter.load(capture, timeout: .seconds(1)) {
+                guard !Task.isCancelled, let self, !closing else { return }
+                guard cache.snapshotter.permitted() else { break }
+                guard let target = pending.removeValue(forKey: id) else { continue }
+                let icon = snapshot.icon()
+                cache.record([id: icon], for: [target])
+                model.snapshots[id] = icon
+            }
+            guard !Task.isCancelled, let self, !closing else { return }
+            guard cache.snapshotter.permitted() else {
+                cache.clearSnapshots()
+                model.snapshots = [:]
+                return
+            }
+            cache.record([:], for: Array(pending.values))
         }
+    }
+
+    func discardSnapshots() {
+        snapshots?.cancel()
+        snapshots = nil
+        model.snapshots = [:]
     }
 
     fileprivate func focusFilter() {
@@ -495,8 +513,7 @@ final class ExpansionPanel: GlassPanel {
     override func close() {
         guard !closing else { return }
         closing = true
-        snapshots?.cancel()
-        snapshots = nil
+        discardSnapshots()
         updateTooltip(nil)
         model.panel = nil
         super.close()

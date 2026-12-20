@@ -47,15 +47,17 @@ final class PanelItemCache: NSObject {
     private struct Entry {
         let host: pid_t
         let hostName: String?
-        let source: pid_t?
-        let owner: PanelOwner
-        let isModule: Bool
+        // A visible window may deliver pixels before the first AX lookup.
+        var source: pid_t?
+        var owner: PanelOwner?
+        var isModule = false
         var snapshot: NSImage?
         var attempted: ContinuousClock.Instant?
     }
 
     private var entries: [CGWindowID: Entry] = [:]
     private static let limit = 64
+    var snapshotter = StatusSnapshots()
     private let lookup: @MainActor (pid_t, String?) -> PanelOwner?
     typealias Resolver = @MainActor ([StatusWindow], () -> [StatusWindow]) async -> StatusWindow.Resolution
     private let resolve: Resolver
@@ -103,12 +105,13 @@ final class PanelItemCache: NSObject {
         }
 
         func known(_ window: StatusWindow, useModule: Bool = true) -> PanelItem? {
-            if let entry = entry(for: window), useModule || !entry.isModule {
+            let cached = entry(for: window)
+            if let cached, let owner = cached.owner, useModule || !cached.isModule {
                 var live = window
-                live.sourcePID = entry.source
-                return PanelItem(window: live, name: entry.owner.name, icon: entry.owner.icon)
+                live.sourcePID = cached.source
+                return PanelItem(window: live, name: owner.name, icon: owner.icon)
             }
-            entries[window.id] = nil
+            if cached == nil || cached?.isModule == true { entries[window.id] = nil }
             if let direct = owner(window.pid, name: window.ownerName) {
                 return store(direct, for: window)
             }
@@ -148,37 +151,63 @@ final class PanelItemCache: NSObject {
 
     private func entry(for window: StatusWindow) -> Entry? {
         guard let entry = entries[window.id], entry.host == window.pid,
-              entry.hostName == window.ownerName, entry.owner.application?.isTerminated != true else { return nil }
+              entry.hostName == window.ownerName, entry.owner?.application?.isTerminated != true else { return nil }
         return entry
     }
 
+    private func reserve(_ window: StatusWindow) {
+        if entry(for: window) != nil { return }
+        entries[window.id] = nil
+        guard entries.count < Self.limit else { return }
+        entries[window.id] = Entry(host: window.pid, hostName: window.ownerName)
+    }
+
     private func store(_ owner: PanelOwner, for window: StatusWindow, isModule: Bool = false) -> PanelItem {
-        if entries.count >= Self.limit, let id = entries.keys.first { entries[id] = nil }
-        entries[window.id] = Entry(host: window.pid, hostName: window.ownerName,
-                                   source: window.sourcePID, owner: owner, isModule: isModule)
+        reserve(window)
+        entries[window.id]?.source = window.sourcePID
+        entries[window.id]?.owner = owner
+        entries[window.id]?.isModule = isModule
         return PanelItem(window: window, name: owner.name, icon: owner.icon)
     }
 
-    // A short reuse interval accommodates rapid toggles without hiding changes
-    // to dynamic menu icons indefinitely. Never poll or capture while closed.
+    /// Reserve the host identity before suspending. A termination or a
+    /// reconciliation during capture must not bring back an invalidated ID.
+    func prefetch(_ windows: [StatusWindow], timeout: Duration = .milliseconds(160)) async {
+        let targets = Array(windows.lazy.filter(\.onScreen).prefix(Self.limit))
+        guard !targets.isEmpty, snapshotter.permitted() else { return }
+        for target in targets { reserve(target) }
+        var images: [CGWindowID: NSImage] = [:]
+        for await (id, snapshot) in snapshotter.load(targets, timeout: timeout) {
+            images[id] = snapshot.icon()
+        }
+        guard !Task.isCancelled, snapshotter.permitted() else { return }
+        // A miss here should still get an attempt when the panel opens.
+        record(images, for: targets.filter { images[$0.id] != nil })
+    }
+
+    func clearSnapshots() {
+        for id in entries.keys {
+            entries[id]?.snapshot = nil
+            entries[id]?.attempted = nil
+        }
+    }
+
+    // Throttle refreshes for five seconds. Keep a good image throughout
+    // this fold even when the displaced replica stops producing pixels.
     func snapshots(for windows: [StatusWindow], permitted: Bool, now: ContinuousClock.Instant = .now)
         -> (images: [CGWindowID: NSImage], missing: [StatusWindow]) {
         var images: [CGWindowID: NSImage] = [:]
         var missing: [StatusWindow] = []
         guard permitted else {
-            for id in entries.keys where entries[id]?.attempted != nil {
-                entries[id]?.snapshot = nil
-                entries[id]?.attempted = nil
-            }
+            clearSnapshots()
             return (images, missing)
         }
-        for window in windows {
-            if let entry = entry(for: window), entry.source == window.sourcePID,
-               let attempted = entry.attempted, now - attempted < .seconds(5) {
+        for window in windows.prefix(Self.limit) {
+            if let entry = entry(for: window), entry.source == window.sourcePID {
                 images[window.id] = entry.snapshot
-            } else {
-                missing.append(window)
+                if let attempted = entry.attempted, now - attempted < .seconds(5) { continue }
             }
+            missing.append(window)
         }
         return (images, missing)
     }
@@ -186,7 +215,7 @@ final class PanelItemCache: NSObject {
     func record(_ images: [CGWindowID: NSImage], for targets: [StatusWindow], now: ContinuousClock.Instant = .now) {
         for target in targets {
             guard let entry = entry(for: target), entry.source == target.sourcePID else { continue }
-            entries[target.id]?.snapshot = images[target.id]
+            if let image = images[target.id] { entries[target.id]?.snapshot = image }
             entries[target.id]?.attempted = now
         }
     }

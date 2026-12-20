@@ -126,6 +126,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         didSet {
             guard session != oldValue else { return }
             if session.divider != oldValue.divider {
+                if session.divider == .normal {
+                    // This also covers a temporary reveal for click fallback.
+                    panel?.discardSnapshots()
+                    panelItems = nil
+                }
                 updateItems()
             }
             if session.pane != nil, let content = settings?.window?.contentViewController as? SettingsViewController {
@@ -148,7 +153,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     var panelSnapshot: () -> [StatusWindow]? = {
         PanelPermission.accessibility.granted ? StatusWindow.read() : nil
     }
-    private var panelItems: PanelItemCache?
+    private(set) var panelItems: PanelItemCache?
+    var snapshotter = StatusSnapshots()
     private var pendingPanel: Task<Void, Never>?
     private var deferredFold: Task<Void, Never>?
     private var fold: StatusWindow.Fold?
@@ -278,30 +284,34 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         let offset = button.flatMap { window in window.screen.map { $0.frame.maxX - window.frame.maxX } }
         let x = NSApp.currentEvent?.type == .leftMouseUp ? mouse.x : bounds.maxX - (offset ?? 8)
         let anchor = ExpansionPanel.anchor(on: screen, x: x)
-        // Keep the first click/hot key on its original display. A second
-        // toggle cancels the opening without cancelling the launch fold.
-        if let deferredFold {
-            pendingPanel = Task { [weak self] in
-                await deferredFold.value
-                guard !Task.isCancelled, let self else { return }
-                pendingPanel = nil
-                guard NSScreen.screens.contains(screen) else { return }
-                openPanel(on: screen, anchor: anchor)
-            }
-            return
-        }
         openPanel(on: screen, anchor: anchor)
+    }
+
+    // Keep the original display and anchor across both launch measurement
+    // and pre-capture. A second toggle cancels only the pending presentation.
+    private func waitForFold(on screen: NSScreen, anchor: CGPoint) -> Bool {
+        guard let deferredFold else { return false }
+        pendingPanel = Task { [weak self] in
+            await deferredFold.value
+            guard !Task.isCancelled, let self else { return }
+            pendingPanel = nil
+            guard NSScreen.screens.contains(screen) else { return }
+            openPanel(on: screen, anchor: anchor)
+        }
+        return true
     }
 
     private func openPanel(on screen: NSScreen, anchor: CGPoint, attempt: Int = 0,
                            previousEmpty: CGRect? = nil) {
-        deferredFold?.cancel()
-        deferredFold = nil
+        guard !waitForFold(on: screen, anchor: anchor) else { return }
         let snapshot = panelSnapshot()
         let accessibility = snapshot != nil
         let cache = panelItems ?? PanelItemCache()
+        cache.snapshotter = snapshotter
         panelItems = accessibility ? cache : nil
-        cache.reconcile(snapshot ?? [])
+        // A completely empty read is transient (even our own status items
+        // are missing). Preserve the visible thumbnails through the retry.
+        if let snapshot, !snapshot.isEmpty { cache.reconcile(snapshot) }
         let result = snapshot.map { scan(on: screen, snapshot: $0) }
         let windows = result?.items ?? []
         let empty = result?.emptyDivider
@@ -309,6 +319,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         // the fold. Then check the displaced replicas on the original display.
         if !accessibility || !windows.isEmpty || attempt > 0 {
             foldForPanel(snapshot: snapshot)
+            if accessibility, waitForFold(on: screen, anchor: anchor) { return }
         }
         if accessibility, windows.isEmpty, attempt < 2 {
             pendingPanel = Task { [weak self] in
@@ -328,7 +339,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
                 authorized = false
                 return []
             }
-            cache.reconcile(latest)
+            if !latest.isEmpty { cache.reconcile(latest) }
             return scan(on: screen, snapshot: latest).items
         }) { [weak self] items in
             guard let self else { return }
@@ -343,7 +354,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     private func presentPanel(_ items: [PanelItem], cache: PanelItemCache, on screen: NSScreen, anchor: CGPoint,
                               accessibility: Bool, unavailable: Bool) {
         let plan = cache.snapshots(for: items.map(\.window),
-                                   permitted: !items.isEmpty && PanelPermission.recording.granted)
+                                   permitted: accessibility && cache.snapshotter.permitted())
         let view = ExpansionPanel(options: preferences.expansion, items: items, snapshots: plan.images,
                                   visible: ExpansionPanel.available(on: screen), anchor: anchor,
                                   accessibility: accessibility, unavailable: unavailable)
@@ -386,9 +397,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     }
 
     private func foldForPanel(snapshot: [StatusWindow]? = nil) {
-        guard session.divider == .normal else { return }
         deferredFold?.cancel()
         deferredFold = nil
+        guard session.divider == .normal else { return }
         let windows = snapshot ?? StatusWindow.read()
         guard let frame = normalDividerFrame, !windows.isEmpty else {
             // Startup and layout changes can precede the first AppKit layout.
@@ -402,11 +413,35 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
             }
             return
         }
+        recordFold(frame, windows: windows)
+        let visible = beforeFolding.flatMap(\.items).filter(\.onScreen)
+        guard !visible.isEmpty, snapshotter.permitted() else {
+            session.toggle()
+            return
+        }
+
+        let cache = panelItems ?? PanelItemCache()
+        cache.snapshotter = snapshotter
+        panelItems = cache
+        deferredFold = Task { [weak self] in
+            await cache.prefetch(visible)
+            guard !Task.isCancelled, let self else { return }
+            deferredFold = nil
+            guard session.divider == .normal, let current = normalDividerFrame else { return }
+            // A layout or process change may have occurred during capture.
+            if let latest = panelSnapshot(), !latest.isEmpty {
+                cache.reconcile(latest)
+                recordFold(current, windows: latest)
+            }
+            session.toggle()
+        }
+    }
+
+    private func recordFold(_ frame: CGRect, windows: [StatusWindow]) {
         fold = StatusWindow.Fold(originalWidth: frame.width, windows: windows)
         beforeFolding = NSScreen.screens.map { screen in
             (quartzRect(screen.frame), hiddenWindows(on: screen, snapshot: windows))
         }
-        session.toggle()
     }
 
     private var normalDividerFrame: CGRect? {
@@ -677,6 +712,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     func windowDidBecomeKey(_ notification: Notification) { refreshPermissions() }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        if let panelItems, !snapshotter.permitted() {
+            panelItems.clearSnapshots()
+            panel?.discardSnapshots()
+        }
         if let pane = session.pane {
             if pane == .general { preferences.refreshLogin() }
             refreshPermissions()

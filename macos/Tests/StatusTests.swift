@@ -1,4 +1,5 @@
 import AppKit
+import MenuBarCore
 import Synchronization
 import Testing
 @testable import obake
@@ -231,24 +232,43 @@ struct StatusTests {
         }
     }
 
+    @Test func preservesRetinaHairlinesAndTheAspectOfWideStatusItems() throws {
+        #expect(StatusSnapshots.pixelSize(CGSize(width: 24, height: 24)) == CGSize(width: 36, height: 36))
+        #expect(StatusSnapshots.pixelSize(CGSize(width: 96, height: 24)) == CGSize(width: 72, height: 18))
+        let context = try #require(CGContext(data: nil, width: 36, height: 36, bitsPerComponent: 8,
+                                             bytesPerRow: 144, space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        for gray: CGFloat in [0, 1] {
+            context.clear(CGRect(x: 0, y: 0, width: 36, height: 36))
+            context.setFillColor(CGColor(gray: gray, alpha: 0.5))
+            context.fill(CGRect(x: 17, y: 6, width: 1, height: 24))
+            let line = try #require(context.makeImage())
+            #expect(StatusSnapshots.thumbnail(line)?.style == .template)
+        }
+        context.setFillColor(CGColor(red: 0, green: 0.4, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 14, y: 7, width: 4, height: 4))
+        let multicolor = try #require(context.makeImage())
+        #expect(StatusSnapshots.thumbnail(multicolor)?.style == .original)
+    }
+
     @Test func rejectsNoiseAndAdaptsSmallSymbolsWithoutTintingColor() throws {
         let context = try #require(CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8,
                                              bytesPerRow: 64, space: CGColorSpaceCreateDeviceRGB(),
                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         let blank = try #require(context.makeImage())
-        #expect(StatusSnapshots.style(blank) == nil)
+        #expect(StatusSnapshots.thumbnail(blank) == nil)
         func sample(_ color: CGColor, width: Int = 3) throws -> CGImage {
             context.clear(CGRect(x: 0, y: 0, width: 16, height: 16))
             context.setFillColor(color)
             context.fill(CGRect(x: 0, y: 0, width: width, height: width))
             return try #require(context.makeImage())
         }
-        #expect(try StatusSnapshots.style(sample(.white, width: 16)) == nil)
-        #expect(try StatusSnapshots.style(sample(.black, width: 1)) == nil)
-        #expect(try StatusSnapshots.style(sample(CGColor(gray: 1, alpha: 0.03), width: 10)) == nil)
-        #expect(try StatusSnapshots.style(sample(.white)) == .template)
-        #expect(try StatusSnapshots.style(sample(.black)) == .template)
-        #expect(try StatusSnapshots.style(sample(CGColor(red: 1, green: 0, blue: 0, alpha: 1))) == .original)
+        #expect(try StatusSnapshots.thumbnail(sample(.white, width: 16)) == nil)
+        #expect(try StatusSnapshots.thumbnail(sample(.black, width: 1)) == nil)
+        #expect(try StatusSnapshots.thumbnail(sample(CGColor(gray: 1, alpha: 0.03), width: 10)) == nil)
+        #expect(try StatusSnapshots.thumbnail(sample(.white))?.style == .template)
+        #expect(try StatusSnapshots.thumbnail(sample(.black))?.style == .template)
+        #expect(try StatusSnapshots.thumbnail(sample(CGColor(red: 1, green: 0, blue: 0, alpha: 1)))?.style == .original)
     }
 }
 
@@ -430,7 +450,80 @@ struct PanelItemCacheTests {
         #expect(lookups == 1)
     }
 
-    @Test func thumbnailsAreBoundedAndRespectExpiryAndRevocation() {
+    @Test func visibleReplicaSurvivesFailedRefreshInBothLayoutsUntilItsAppQuits() async throws {
+        let fallback = NSImage(size: CGSize(width: 18, height: 18))
+        let cache = PanelItemCache(lookup: { pid, _ in
+            pid == 42 ? PanelOwner(name: "Source", icon: fallback) : nil
+        }, resolve: { windows, _ in .init(windows: windows, sources: [1: 42]) })
+        let visible = StatusWindow(id: 1, pid: 77, frame: CGRect(x: 1200, y: 0, width: 24, height: 24),
+                                   onScreen: true)
+        let folded = replica(1)
+        let context = try #require(CGContext(data: nil, width: 36, height: 36, bitsPerComponent: 8,
+                                             bytesPerRow: 144, space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor.white)
+        context.fill(CGRect(x: 10, y: 8, width: 16, height: 20))
+        let image = try #require(context.makeImage())
+        let glyph = try #require(StatusSnapshots.thumbnail(image))
+        cache.snapshotter = StatusSnapshots(permitted: { true }, capture: { targets, output in
+            #expect(targets == [visible])
+            output.yield((visible.id, glyph))
+            // A stalled second capture must not hold up the first result.
+            try? await Task.sleep(for: .seconds(5))
+        })
+        let started = ContinuousClock.now
+        await cache.prefetch([visible, replica(2)])
+        #expect(ContinuousClock.now - started < .seconds(2))
+        cache.reconcile([folded])
+        var items: [PanelItem] = []
+        await cache.prepare([folded]) { items = $0 }?.value
+        let target = try #require(items.first?.window)
+        #expect(target.sourcePID == 42)
+        let plan = cache.snapshots(for: [target], permitted: true)
+        let icon = try #require(plan.images[1])
+        #expect(plan.missing.isEmpty && icon.isTemplate)
+        let later = ContinuousClock.now + .seconds(30)
+        let stale = cache.snapshots(for: [target], permitted: true, now: later)
+        #expect(stale.images[1] === icon && stale.missing == [target])
+        cache.record([:], for: stale.missing, now: later)
+        for layout in [ExpansionLayout.list, .bar] {
+            var options = ExpansionPreferences()
+            options.layout = layout
+            let retry = cache.snapshots(for: [target], permitted: true, now: later + .seconds(1))
+            let model = PanelModel(options: options, items: items, snapshots: retry.images,
+                                   accessibility: true, unavailable: false)
+            #expect(retry.missing.isEmpty)
+            #expect(model.items[0].name == "Source")
+            #expect(model.icon(0).image === icon)
+            #expect(model.icon(0).width == (layout == .list ? 20 : 28))
+        }
+        cache.invalidate(pid: 42)
+        #expect(cache.snapshots(for: [target], permitted: true).images.isEmpty)
+    }
+
+    @Test func deniedRecordingNeverEntersTheCaptureBackend() async {
+        let window = StatusWindow(id: 1, pid: 77, frame: CGRect(x: 1100, y: 0, width: 24, height: 24),
+                                  onScreen: true)
+        let icon = NSImage(size: CGSize(width: 18, height: 18))
+        let cache = PanelItemCache(lookup: { _, _ in PanelOwner(name: "Direct", icon: icon) },
+                                   resolve: { windows, _ in .init(windows: windows) })
+        cache.snapshotter = StatusSnapshots(permitted: { false }, capture: { _, _ in
+            Issue.record("ScreenCaptureKit reached without permission")
+        })
+        await cache.prefetch([window])
+        var items: [PanelItem] = []
+        _ = cache.prepare([window]) { items = $0 }
+        let plan = cache.snapshots(for: [window], permitted: cache.snapshotter.permitted())
+        #expect(plan.images.isEmpty && plan.missing.isEmpty)
+        let model = PanelModel(options: ExpansionPreferences(), items: items, snapshots: plan.images,
+                               accessibility: true, unavailable: false)
+        #expect(model.icon(0).image === icon)
+        for await _ in cache.snapshotter.load([window], timeout: .seconds(1)) {
+            Issue.record("Unexpected image")
+        }
+    }
+
+    @Test func thumbnailsAreBoundedAndRespectRefreshAndRevocation() {
         let icon = NSImage(size: .zero)
         let cache = PanelItemCache(lookup: { _, _ in PanelOwner(name: "Direct", icon: icon) },
                                    resolve: { windows, _ in .init(windows: windows) })
@@ -440,13 +533,14 @@ struct PanelItemCacheTests {
         cache.record(Dictionary(uniqueKeysWithValues: windows.map { ($0.id, icon) }), for: windows, now: start)
         let warm = cache.snapshots(for: windows, permitted: true, now: start + .seconds(1))
         #expect(warm.images.count == 64)
-        #expect(warm.missing.count == 6)
+        #expect(warm.missing.isEmpty)
         let expired = cache.snapshots(for: windows, permitted: true, now: start + .seconds(6))
-        #expect(expired.images.isEmpty)
-        #expect(expired.missing == windows)
+        #expect(expired.images.count == 64)
+        #expect(expired.missing == Array(windows.prefix(64)))
         let denied = cache.snapshots(for: windows, permitted: false)
         #expect(denied.images.isEmpty)
         #expect(denied.missing.isEmpty)
-        #expect(cache.snapshots(for: windows, permitted: true).missing == windows)
+        let restored = cache.snapshots(for: windows, permitted: true)
+        #expect(restored.images.isEmpty && restored.missing == expired.missing)
     }
 }

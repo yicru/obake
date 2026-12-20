@@ -37,7 +37,7 @@
 "permissions.forPanels" = "Required for Floating Bar and Vertical List";
 "permissions.optional" = "Optional";
 "permissions.axDetail" = "Allow obake to find and open hidden menu bar items. Menu Bar needs no permissions.";
-"permissions.recordingDetail" = "Show menu bar icons when available. Without access, obake uses app icons. Images are captured only when you open the panel.";
+"permissions.recordingDetail" = "Capture menu icons before folding (including at startup) and when opening a panel. Without access, obake uses app icons.";
 "permissions.granted" = "Allowed";
 "permissions.off" = "Not allowed";
 "permissions.required" = "Accessibility required";
