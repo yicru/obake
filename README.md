@@ -92,7 +92,7 @@ To change **Control + Option + Command + M**, right-click the ghost, choose **Se
 
 The default **Menu Bar** layout needs no additional permissions. It [resizes its own divider](macos/obake/Application.swift) and [registers your shortcut with macOS](macos/obake/HotKeys.swift). No layout needs Input Monitoring.
 
-**Floating Bar** and **Vertical List** require Accessibility to list and open other apps’ menu items. Until you grant access, the panel offers **Open System Settings…** and **Show All**. Screen Recording is optional. When allowed, obake requests a thumbnail of each matching status window while the panel is open. It can reuse these thumbnails from memory for five seconds when you reopen the panel. It uses app icons when images are unavailable and numbers items whose app it can’t identify. Images are never saved to disk or uploaded.
+**Floating Bar** and **Vertical List** require Accessibility to list and open other apps’ menu items. Until you grant access, the panel offers **Open System Settings…** and **Show All**. Screen Recording is optional. With permission, obake captures each visible menu item just before folding, including at startup. Opening the panel can refresh the thumbnails. If a hidden item can’t be captured again, obake keeps its last thumbnail in memory until you show all icons. It uses app icons when images are unavailable and numbers items whose app it can’t identify. Images are never saved to disk or uploaded.
 
 The app saves your layout, panel options, shortcut and whether you’ve seen the arrangement guide in local preferences. AppKit remembers the positions of the ghost and divider. Update checks contact GitHub via [Sparkle](https://sparkle-project.org/). Automatic checks are off by default.
 

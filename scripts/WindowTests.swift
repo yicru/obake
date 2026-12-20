@@ -294,23 +294,50 @@ enum WindowTests {
         print("First presentation resolved 10 replicas, second presentation reused all 10")
     }
 
-    static func checkTemplateSnapshot() {
-        guard let context = CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8,
-                                      bytesPerRow: 64, space: CGColorSpaceCreateDeviceRGB(),
+    static func glyph(_ color: CGColor) -> CGImage {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: 36, height: 36, bitsPerComponent: 8,
+                                      bytesPerRow: 144, space: space,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { fail("Could not create the white glyph fixture") }
-        context.setFillColor(CGColor(gray: 1, alpha: 1))
-        context.fill(CGRect(x: 4, y: 4, width: 8, height: 8))
-        guard let image = context.makeImage(), let style = StatusSnapshots.style(image)
-        else { fail("Discarded the white glyph") }
-        let icon = StatusSnapshots.Snapshot(image: image, style: style).icon()
-        for scheme in [ColorScheme.light, .dark] {
-            let view = PanelIcon(image: icon).foregroundStyle(.primary).environment(\.colorScheme, scheme)
+        else { fail("Could not create the 18 pt glyph fixture") }
+        context.setFillColor(color)
+        context.fill(CGRect(x: 8, y: 8, width: 20, height: 20))
+        guard let image = context.makeImage() else { fail("Missing glyph bitmap") }
+        return image
+    }
+
+    static func checkTemplateSnapshot() {
+        func center(_ view: some View) -> NSColor {
             guard let rendered = ImageRenderer(content: view).cgImage,
                   let color = NSBitmapImageRep(cgImage: rendered).colorAt(x: rendered.width / 2, y: rendered.height / 2)?
-                    .usingColorSpace(.deviceRGB),
-                  color.alphaComponent > 0.8, scheme == .light ? color.brightnessComponent < 0.3 : color.brightnessComponent > 0.7
-            else { fail("Template snapshot did not follow \(scheme) appearance") }
+                    .usingColorSpace(.sRGB), color.alphaComponent > 0.8
+            else { fail("Missing glyph") }
+            return color
+        }
+        let red = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+        for (source, template) in [(CGColor.white, true), (CGColor.black, true), (red.cgColor, false)] {
+            let raw = glyph(source)
+            guard let icon = StatusSnapshots.thumbnail(raw)?.icon() else { fail("Discarded the status glyph") }
+            guard icon.isTemplate == template else { fail("Incorrect template classification for \(source)") }
+            for scheme in [ColorScheme.light, .dark] {
+                let view = PanelIcon(image: icon).foregroundStyle(.primary).environment(\.colorScheme, scheme)
+                let color = center(view)
+                if template {
+                    guard scheme == .light ? color.brightnessComponent < 0.3 : color.brightnessComponent > 0.7
+                    else { fail("Template snapshot did not follow \(scheme) appearance") }
+                } else {
+                    // Compare with the unprocessed artwork under the same display
+                    // profile. ImageRenderer can remap even saturated sRGB red.
+                    let original = NSImage(cgImage: raw, size: NSSize(width: 18, height: 18))
+                    let reference = center(Image(nsImage: original).renderingMode(.original)
+                        .environment(\.colorScheme, scheme))
+                    guard color.redComponent > 0.8, color.greenComponent < 0.3, color.blueComponent < 0.3,
+                          abs(color.redComponent - reference.redComponent) < 0.02,
+                          abs(color.greenComponent - reference.greenComponent) < 0.02,
+                          abs(color.blueComponent - reference.blueComponent) < 0.02
+                    else { fail("Changed \(reference) to \(color) in \(scheme) appearance") }
+                }
+            }
         }
     }
 
@@ -427,6 +454,58 @@ enum WindowTests {
         filtered.close()
     }
 
+    // AppKit and Quartz can lag each other when the runner is busy. Require
+    // two matching observations instead of guessing when layout has settled.
+    static func settledFixture(_ read: () -> StatusWindow?) async -> StatusWindow? {
+        var previous: StatusWindow?
+        let deadline = ContinuousClock.now + .seconds(2)
+        repeat {
+            try? await Task.sleep(for: .milliseconds(50))
+            let current = read()
+            if let current, current == previous { return current }
+            previous = current
+        } while ContinuousClock.now < deadline
+        return nil
+    }
+
+    static func checkRefold(_ controller: AppController, fixture: StatusWindow) async {
+        let original = controller.panelSnapshot
+        let snapshotter = controller.snapshotter
+        defer {
+            controller.restore()
+            controller.panelSnapshot = original
+            controller.snapshotter = snapshotter
+        }
+        controller.restore()
+        guard let restored = await settledFixture({
+            guard let live = fixture.current, live.matches(fixture.frame) else { return nil }
+            return live
+        }) else { fail("Fixture did not return to normal width at \(fixture.frame)") }
+        guard let snapshot = StatusSnapshots.thumbnail(glyph(.black)) else { fail("Missing refold fixture") }
+        controller.panelSnapshot = {
+            guard let live = fixture.current else { return [] }
+            return [StatusWindow(id: live.id, pid: .max, frame: live.frame,
+                                 onScreen: live.onScreen, ownerName: "Fixture")]
+        }
+        controller.snapshotter = StatusSnapshots(permitted: { true }, capture: { targets, output in
+            for target in targets where target.onScreen { output.yield((target.id, snapshot)) }
+        })
+        controller.toggle()
+        let deadline = Date(timeIntervalSinceNow: 2)
+        while controller.panel == nil && Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        guard let panel = controller.panel, controller.session.divider == .wide,
+              let icon = panel.model.snapshots[fixture.id], panel.model.icon(0).image === icon
+        else {
+            fail("Missing refold snapshot at \(restored.frame), visible \(restored.onScreen), divider \(controller.session.divider), rows \(controller.panel?.model.items.count ?? 0)")
+        }
+        controller.restore()
+        guard controller.panelItems == nil, panel.model.snapshots.isEmpty, controller.session.divider == .normal
+        else { fail("Normal width retained a status snapshot") }
+        print("Re-fold captured the visible fixture and restore discarded it")
+    }
+
     static func checkLaunchOpen(_ controller: AppController, fixture: StatusWindow) async {
         let original = controller.panelSnapshot
         defer { controller.panelSnapshot = original }
@@ -514,16 +593,18 @@ enum WindowTests {
         let existing = Set(StatusWindow.read().map(\.id))
         let fixture = NSStatusBar.system.statusItem(withLength: 24)
         fixture.button?.title = "T"
-        try? await Task.sleep(for: .milliseconds(250))
-        guard let window = fixture.button?.window else { fail("Missing status fixture") }
         func fixtureRect() -> CGRect {
-            let frame = window.frame
+            guard let frame = fixture.button?.window?.frame else { return .zero }
             return CGRect(x: frame.minX, y: NSScreen.screens[0].frame.maxY - frame.maxY,
                           width: frame.width, height: frame.height)
         }
-        guard let original = StatusWindow.read().first(where: {
-            !existing.contains($0.id) && $0.matches(fixtureRect())
-        }) else { fail("Cannot match the AppKit fixture to a Quartz status window") }
+        guard let original = await settledFixture({
+            let rect = fixtureRect()
+            return StatusWindow.read().first { !existing.contains($0.id) && $0.matches(rect) }
+        }), let window = fixture.button?.window else {
+            let frames = StatusWindow.read().filter { !existing.contains($0.id) }.map(\.frame)
+            fail("Cannot match the AppKit fixture \(fixtureRect()) to a new Quartz frame in \(frames)")
+        }
         if NSRunningApplication(processIdentifier: original.pid)?.bundleIdentifier?.lowercased() == "com.apple.controlcenter" {
             let unknown = PanelItem(window: original, position: 2)
             guard unknown.name == formatted("panel.unknown", 2), unknown.icon.isValid
@@ -535,11 +616,12 @@ enum WindowTests {
         guard owner.name == NSRunningApplication.current.localizedName, owner.icon.isValid
         else { fail("Missing resolved app name or icon before screen capture") }
         await select(.bar)
-        try? await Task.sleep(for: .milliseconds(250))
-        guard let folded = original.current, folded.matches(fixtureRect()), !folded.onScreen,
-              StatusWindow.read().filter({ $0.id == original.id }).count == 1 else {
-            fail("Lost the fixture after moving it off screen")
-        }
+        guard let folded = await settledFixture({
+            let matches = StatusWindow.read().filter { $0.id == original.id }
+            guard matches.count == 1, let live = matches.first, live.pid == original.pid,
+                  live.matches(fixtureRect()), !live.onScreen else { return nil }
+            return live
+        }) else { fail("Lost the fixture after moving it off screen") }
         if original.pid != getpid(), !controller.hiddenWindows().contains(folded) {
             fail("The panel did not discover the folded replica")
         }
@@ -555,6 +637,7 @@ enum WindowTests {
         help.close()
         guard controller.preferences.expansion.layout == .bar,
               controller.session.divider == .wide else { fail("Floating bar did not fold") }
+        await checkRefold(controller, fixture: original)
         await checkLaunchOpen(controller, fixture: original)
         await checkPanelRetry(controller)
         controller.toggle()
