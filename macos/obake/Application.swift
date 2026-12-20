@@ -321,12 +321,22 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
             return
         }
         let unavailable = accessibility && windows.isEmpty && (empty == nil || empty != previousEmpty)
-        pendingPanel = cache.prepare(windows) { [weak self] items in
+        var authorized = accessibility
+        pendingPanel = cache.prepare(windows, reselect: { [weak self] in
+            guard let self, NSScreen.screens.contains(screen) else { return [] }
+            guard let latest = panelSnapshot() else {
+                authorized = false
+                return []
+            }
+            cache.reconcile(latest)
+            return scan(on: screen, snapshot: latest).items
+        }) { [weak self] items in
             guard let self else { return }
             pendingPanel = nil
             guard NSScreen.screens.contains(screen) else { return }
-            presentPanel(items, cache: cache, on: screen, anchor: anchor,
-                         accessibility: accessibility, unavailable: unavailable)
+            if !authorized { panelItems = nil }
+            presentPanel(items, cache: cache, on: screen, anchor: anchor, accessibility: authorized,
+                         unavailable: unavailable || (!windows.isEmpty && items.isEmpty))
         }
     }
 

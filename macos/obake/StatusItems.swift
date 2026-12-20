@@ -30,6 +30,53 @@ enum PanelPermission: CaseIterable {
     }
 }
 
+/// Only attached to a real AX child of the Control Center process. Never
+/// interpret generic window titles, proxy placeholders or arbitrary AX text.
+enum SystemModule: String, Sendable {
+    case battery, bluetooth, clock, wifi, controlCenter, display, mirroring, sound, focus, nowPlaying
+
+    init?(identifier: String?, description: String? = nil) {
+        switch identifier {
+        case "com.apple.menuextra.battery": self = .battery
+        case "com.apple.menuextra.bluetooth": self = .bluetooth
+        case "com.apple.menuextra.clock": self = .clock
+        case "com.apple.menuextra.wifi": self = .wifi
+        case "com.apple.menuextra.controlcenter", "com.apple.menuextra.controlcenter-BentoBox-0": self = .controlCenter
+        case "com.apple.menuextra.display", "com.apple.menuextra.displays": self = .display
+        case "com.apple.menuextra.screenmirroring": self = .mirroring
+        case "com.apple.menuextra.sound": self = .sound
+        case "com.apple.menuextra.focusmode": self = .focus
+        case "com.apple.menuextra.now-playing": self = .nowPlaying
+        case nil, "":
+            switch description {
+            case "ディスプレイ": self = .display
+            case "画面ミラーリング": self = .mirroring
+            case "サウンド": self = .sound
+            case "集中モード": self = .focus
+            default: return nil
+            }
+        default: return nil
+        }
+    }
+
+    var name: String { NSLocalizedString("panel.system.\(rawValue)", comment: "") }
+
+    var symbol: String {
+        switch self {
+        case .battery: "battery.100percent"
+        case .bluetooth: "antenna.radiowaves.left.and.right"
+        case .clock: "clock"
+        case .wifi: "wifi"
+        case .controlCenter: "switch.2"
+        case .display: "display"
+        case .mirroring: "rectangle.on.rectangle"
+        case .sound: "speaker.wave.2"
+        case .focus: "moon"
+        case .nowPlaying: "play.circle"
+        }
+    }
+}
+
 /// One Window Server snapshot, in Quartz coordinates (including negative origins).
 /// Never persist an ID or infer identity from an application's display name.
 struct StatusWindow: Equatable, Sendable {
@@ -166,34 +213,84 @@ struct StatusWindow: Equatable, Sendable {
             && rect.width <= frame.width + 8 && rect.height <= frame.height + 8
     }
 
-    private static func extras(in pid: pid_t, discoveryTimeout: Float? = nil) -> [(AXUIElement, CGRect)] {
+    struct Extra: Sendable {
+        let frame: CGRect
+        var module: SystemModule?
+    }
+
+    struct Probe: Sendable {
+        var extras: [Extra]
+        var error: AXError
+
+        init(_ frames: [CGRect], error: AXError = .success) {
+            extras = frames.map { Extra(frame: $0) }
+            self.error = error
+        }
+    }
+
+    private static func extras(in pid: pid_t, discoveryTimeout: Float? = nil, controlCenter: Bool = false,
+                               limit: ContinuousClock.Instant? = nil, error: inout AXError) -> [(AXUIElement, Extra)] {
         let timeout = discoveryTimeout ?? 0.12
+        func canRead(_ element: AXUIElement) -> Bool {
+            guard !Task.isCancelled else { return false }
+            var remaining = timeout
+            if let limit {
+                let duration = ContinuousClock.now.duration(to: limit).components
+                remaining = min(timeout, Float(duration.seconds) + Float(duration.attoseconds) / 1e18)
+                guard remaining >= 0.001 else { return false }
+            }
+            AXUIElementSetMessagingTimeout(element, remaining)
+            return true
+        }
+        func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+            guard canRead(element) else { return nil }
+            var value: CFTypeRef?
+            let status = AXUIElementCopyAttributeValue(element, name as CFString, &value)
+            if status != .success, error != .cannotComplete { error = status }
+            return status == .success ? value : nil
+        }
+
         let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, timeout)
         guard let extras = attribute(app, kAXExtrasMenuBarAttribute),
               CFGetTypeID(extras) == AXUIElementGetTypeID() else { return [] }
         let bar = extras as! AXUIElement
-        AXUIElementSetMessagingTimeout(bar, timeout)
         guard let children = attribute(bar, kAXChildrenAttribute) as? [AXUIElement] else { return [] }
+        var attributes = [kAXPositionAttribute, kAXSizeAttribute]
+        if controlCenter { attributes += [kAXIdentifierAttribute, kAXDescriptionAttribute] }
         return children.compactMap { element in
-            guard !Task.isCancelled else { return nil }
-            AXUIElementSetMessagingTimeout(element, timeout)
-            // One IPC for both attributes on discovery. Keep the original
-            // reads for activation and clients without batch support.
+            // Discovery batches the frame and (only for the host) module metadata.
             if discoveryTimeout != nil {
+                guard canRead(element) else { return nil }
                 var values: CFArray?
-                let attributes = [kAXPositionAttribute, kAXSizeAttribute] as CFArray
-                let status = AXUIElementCopyMultipleAttributeValues(element, attributes, [], &values)
-                if status == .cannotComplete { return nil }
-                if status == .success, let pair = values as? [AnyObject], pair.count == 2,
-                   let frame = rect(position: pair[0], dimensions: pair[1]) {
-                    return (element, frame)
+                let status = AXUIElementCopyMultipleAttributeValues(element, attributes as CFArray, [], &values)
+                if status == .cannotComplete {
+                    error = status
+                    return nil
+                }
+                if status == .success, let values = values as? [AnyObject], values.count == attributes.count {
+                    // AX may report the failure in an individual result even
+                    // when the batch call itself succeeded.
+                    for value in values where CFGetTypeID(value) == AXValueGetTypeID() {
+                        let ax = value as! AXValue
+                        var failure = AXError.success
+                        if AXValueGetType(ax) == .axError, AXValueGetValue(ax, .axError, &failure),
+                           failure == .cannotComplete { error = failure }
+                    }
+                    if let frame = rect(position: values[0], dimensions: values[1]) {
+                        guard !frame.isEmpty else { return nil }
+                        let module = controlCenter ? SystemModule(identifier: values[2] as? String,
+                                                                  description: values[3] as? String) : nil
+                        return (element, Extra(frame: frame, module: module))
+                    }
                 }
             }
+            // Activation and clients without batch support use individual reads.
             guard let position = attribute(element, kAXPositionAttribute),
                   let dimensions = attribute(element, kAXSizeAttribute),
-                  let frame = rect(position: position, dimensions: dimensions) else { return nil }
-            return (element, frame)
+                  let frame = rect(position: position, dimensions: dimensions), !frame.isEmpty else { return nil }
+            let module = controlCenter ? SystemModule(identifier: attribute(element, kAXIdentifierAttribute) as? String,
+                                                      description: attribute(element, kAXDescriptionAttribute) as? String) : nil
+            return (element, Extra(frame: frame, module: module))
         }
     }
 
@@ -206,73 +303,123 @@ struct StatusWindow: Equatable, Sendable {
         return CGRect(origin: point, size: size)
     }
 
-    @MainActor static func discover(_ targets: [Self]) async -> [CGWindowID: pid_t] {
-        guard AXIsProcessTrusted(), !Task.isCancelled else { return [:] }
-        let applications = NSWorkspace.shared.runningApplications.compactMap { app -> pid_t? in
-            guard app.activationPolicy != .prohibited, !app.isTerminated,
-                  app.processIdentifier != getpid() else { return nil }
-            return app.processIdentifier
-        }
-        return await resolve(targets, applications: applications)
+    struct Resolution {
+        var windows: [StatusWindow]
+        var sources: [CGWindowID: pid_t] = [:]
+        var modules: [CGWindowID: SystemModule] = [:]
     }
 
-    static func resolve(_ targets: [Self], applications: [pid_t],
-                        snapshot: () -> [Self] = { read() },
-                        collect: ([pid_t], ContinuousClock.Instant) async -> [(pid_t, [CGRect])] = collectFrames)
-        async -> [CGWindowID: pid_t] {
-        // A normal-width open can cross a fold. Collect AX frames first, then
-        // match against the new coordinates without a fixed settling delay.
-        let deadline = ContinuousClock.now + .milliseconds(75)
-        let frames = await collect(applications, deadline)
-        guard !Task.isCancelled else { return [:] }
-        // Even already ordered-out replicas can move with the divider.
-        // Recheck geometry on every AX miss, including an all-offscreen set.
-        let hosts = Dictionary(targets.map { ($0.id, $0.pid) }, uniquingKeysWith: { first, _ in first })
-        let live = snapshot().filter { hosts[$0.id] == $0.pid }
-        // If the divider moved during discovery, verify the handful of
-        // candidates at their new slots. Never cache a stale coordinate match.
-        let moved = live.contains { window in
-            targets.contains { $0.id == window.id && $0.frame != window.frame }
+    @MainActor static func discover(_ targets: [Self], snapshot: () -> [Self]) async -> Resolution {
+        guard !Task.isCancelled else { return Resolution(windows: []) }
+        guard AXIsProcessTrusted() else { return Resolution(windows: snapshot()) }
+        let apps = NSWorkspace.shared.runningApplications.filter { !$0.isTerminated && $0.processIdentifier != getpid() }
+        let host = apps.first { $0.bundleIdentifier?.lowercased() == "com.apple.controlcenter" }?.processIdentifier
+        let pids = apps.filter { $0.activationPolicy != .prohibited || $0.processIdentifier == host }.map(\.processIdentifier)
+        return await resolve(targets, applications: pids, snapshot: snapshot) { candidates, refresh in
+            let deadline: ContinuousClock.Instant? = refresh ? nil : .now + .milliseconds(75)
+            return await collectFrames(candidates, deadline: deadline) { pid, timeout, limit in
+                var result = Probe([])
+                let items = extras(in: pid, discoveryTimeout: timeout, controlCenter: pid == host,
+                                   limit: limit, error: &result.error)
+                result.extras = items.map(\.1)
+                return result
+            }
         }
-        if moved {
-            let candidates = frames.map(\.0)
-            let refreshed = await collect(candidates, deadline)
-            return uniqueOwners(refreshed, in: live)
-        }
-        return uniqueOwners(frames, in: live)
     }
 
-    private static func collectFrames(_ applications: [pid_t], deadline: ContinuousClock.Instant) async
-        -> [(pid_t, [CGRect])] {
-        await withTaskGroup(of: (pid_t, [CGRect]).self) { group in
-            var result: [(pid_t, [CGRect])] = []
-            for (index, pid) in applications.enumerated() {
-                if index >= 8, let next = await group.next(), !next.1.isEmpty { result.append(next) }
-                guard !Task.isCancelled else { break }
-                group.addTask {
-                    guard !Task.isCancelled else { return (pid, []) }
-                    // Soft budget: shorten IPC timeouts for stragglers, but
-                    // don't omit apps or accept the first of ambiguous matches.
-                    let timeout: Float = ContinuousClock.now < deadline ? 0.03 : 0.01
-                    return (pid, extras(in: pid, discoveryTimeout: timeout).map(\.1))
+    @MainActor static func resolve(_ targets: [Self], applications: [pid_t], snapshot: () -> [Self],
+                                   collect: ([pid_t], Bool) async -> [pid_t: Probe]) async -> Resolution {
+        let probes = await collect(applications, false)
+        guard !Task.isCancelled else { return Resolution(windows: []) }
+        // Re-select once with the same screen and divider. Only this selection
+        // determines which rows can appear in the panel.
+        let live = snapshot()
+        guard !live.isEmpty else { return Resolution(windows: []) }
+        let original = Dictionary(targets.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let added = live.contains { original[$0.id]?.pid != $0.pid }
+        let moved = live.contains { original[$0.id]?.frame != $0.frame }
+        guard added || moved || targets.count != live.count else { return match(probes, in: live) }
+
+        // Movement invalidates all old coordinates. Give the candidates a new
+        // full timeout even when the first scan exhausted its soft budget.
+        let refreshed = await collect(added ? applications : Array(probes.keys), true)
+        guard !Task.isCancelled else { return Resolution(windows: []) }
+        let final = snapshot()
+        var result = match(refreshed, in: final)
+        // A second change can drop a row, but cannot start a third scan. Keep
+        // all final slots in the ambiguity check, including late arrivals.
+        result.windows = final.filter { window in
+            let prior = live.first(where: { $0.id == window.id && $0.pid == window.pid })
+            if prior?.frame != window.frame {
+                result.sources[window.id] = nil
+                result.modules[window.id] = nil
+            }
+            return prior != nil
+        }
+        return result
+    }
+
+    typealias Reader = @Sendable (pid_t, Float, ContinuousClock.Instant?) -> Probe
+
+    static func collectFrames(_ applications: [pid_t], deadline: ContinuousClock.Instant?,
+                              read: @escaping Reader) async -> [pid_t: Probe] {
+        var probes: [pid_t: Probe] = [:]
+        var retry: [pid_t] = []
+        func scan(_ pids: [pid_t], limit: ContinuousClock.Instant?) async {
+            await withTaskGroup(of: (pid_t, Probe, Bool).self) { group in
+                var pending = pids.makeIterator()
+                func enqueue() {
+                    guard !Task.isCancelled, let pid = pending.next() else { return }
+                    group.addTask {
+                        let short = limit == nil && (deadline.map { .now >= $0 } ?? false)
+                        guard !Task.isCancelled, limit.map({ .now < $0 }) ?? true else { return (pid, Probe([]), false) }
+                        return (pid, read(pid, short ? 0.01 : 0.03, limit), short)
+                    }
+                }
+                for _ in 0..<8 { enqueue() }
+                while let (pid, probe, short) = await group.next() {
+                    if short && probe.error == .cannotComplete { retry.append(pid) }
+                    if !probe.extras.isEmpty {
+                        var result = probe
+                        // A partial retry must not erase evidence of an
+                        // ambiguous owner already seen on the first pass.
+                        if let prior = probes[pid] {
+                            result.extras += prior.extras.filter { old in !probe.extras.contains { $0.frame == old.frame } }
+                        }
+                        probes[pid] = result
+                    }
+                    enqueue()
                 }
             }
-            for await next in group where !next.1.isEmpty { result.append(next) }
-            return result
         }
+        await scan(applications, limit: nil)
+        if !retry.isEmpty && !Task.isCancelled {
+            // One shared grace period. Do not start another IPC after it expires.
+            await scan(retry, limit: .now + .milliseconds(90))
+        }
+        return probes
     }
 
-    static func uniqueOwners(_ frames: [(pid_t, [CGRect])], in live: [Self]) -> [CGWindowID: pid_t] {
+    static func match(_ probes: [pid_t: Probe], in live: [Self]) -> Resolution {
         var owners: [CGWindowID: Set<pid_t>] = [:]
-        for (pid, rectangles) in frames {
-            for rect in rectangles {
-                let matches = live.filter { $0.matches(rect) }
-                if matches.count == 1, let match = matches.first, pid != match.pid {
-                    owners[match.id, default: []].insert(pid)
+        var hostExtras: [CGWindowID: [Extra]] = [:]
+        for (pid, probe) in probes {
+            for extra in probe.extras {
+                let matches = live.filter { $0.matches(extra.frame) }
+                guard matches.count == 1, let window = matches.first else { continue }
+                if pid != window.pid {
+                    owners[window.id, default: []].insert(pid)
+                } else {
+                    hostExtras[window.id, default: []].append(extra)
                 }
             }
         }
-        return owners.compactMapValues { $0.count == 1 ? $0.first : nil }
+        var result = Resolution(windows: live)
+        result.sources = owners.compactMapValues { $0.count == 1 ? $0.first : nil }
+        for (id, extras) in hostExtras where extras.count == 1 && owners[id] == nil {
+            result.modules[id] = extras[0].module
+        }
+        return result
     }
 
     enum Activation { case sent, unsupported, uncertain, unavailable }
@@ -281,7 +428,8 @@ struct StatusWindow: Equatable, Sendable {
     // from AppKit and never double-click on a timeout (the press may have landed).
     nonisolated func press() async -> Activation {
         guard !Task.isCancelled, AXIsProcessTrusted(), let current else { return .unavailable }
-        let matches = Self.extras(in: sourcePID ?? pid).filter { current.matches($0.1) }
+        var error = AXError.success
+        let matches = Self.extras(in: sourcePID ?? pid, error: &error).filter { current.matches($0.1.frame) }
         guard matches.count == 1, let item = matches.first?.0 else { return .unsupported }
         guard !Task.isCancelled, self.current?.frame == current.frame else { return .unavailable }
         AXUIElementSetMessagingTimeout(item, 0.6)
@@ -295,12 +443,6 @@ struct StatusWindow: Equatable, Sendable {
         case .actionUnsupported, .notImplemented: return .unsupported
         default: return .unavailable
         }
-    }
-
-    private static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
-        return value
     }
 
     /// Last resort after a temporary reveal. Never post a global click, or send
@@ -356,13 +498,27 @@ struct PanelItem {
 /// The only capture path. No stream, display capture, disk cache or refresh timer.
 /// Use a window-specific filter even for items pushed outside the display.
 enum StatusSnapshots {
-    static func load(_ targets: [StatusWindow]) async -> [CGWindowID: CGImage] {
+    enum Style { case original, template }
+    struct Snapshot {
+        let image: CGImage
+        let style: Style
+
+        @MainActor func icon() -> NSImage {
+            let scale = 18 / CGFloat(max(image.width, image.height))
+            let icon = NSImage(cgImage: image, size: NSSize(width: CGFloat(image.width) * scale,
+                                                           height: CGFloat(image.height) * scale))
+            icon.isTemplate = style == .template
+            return icon
+        }
+    }
+
+    static func load(_ targets: [StatusWindow]) async -> [CGWindowID: Snapshot] {
         guard !targets.isEmpty, !Task.isCancelled, PanelPermission.recording.granted,
               let content = try? await SCShareableContent.excludingDesktopWindows(
                 true, onScreenWindowsOnly: false
               ) else { return [:] }
         let windows = Dictionary(content.windows.map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
-        var images: [CGWindowID: CGImage] = [:]
+        var images: [CGWindowID: Snapshot] = [:]
         for target in targets {
             guard !Task.isCancelled else { return [:] }
             guard let window = windows[target.id], window.owningApplication?.processID == target.pid else { continue }
@@ -374,19 +530,49 @@ enum StatusSnapshots {
             config.ignoreShadowsSingleWindow = true
             let filter = SCContentFilter(desktopIndependentWindow: window)
             guard let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config),
-                  !Task.isCancelled, hasContent(image) else { continue }
-            images[target.id] = image
+                  !Task.isCancelled, let style = style(image) else { continue }
+            images[target.id] = Snapshot(image: image, style: style)
         }
         return images
     }
 
-    // Reject fully transparent and solid placeholder images returned for hidden windows.
-    static func hasContent(_ image: CGImage) -> Bool {
+    // Inspect premultiplied RGBA at icon size. A single different pixel can
+    // be capture noise, including on an otherwise opaque placeholder.
+    static func style(_ image: CGImage) -> Style? {
         guard let context = CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8,
                                       bytesPerRow: 64, space: CGColorSpaceCreateDeviceRGB(),
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
-              let pixels = context.data?.assumingMemoryBound(to: UInt32.self) else { return false }
+                                      bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue),
+              let pixels = context.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        context.interpolationQuality = .medium
         context.draw(image, in: CGRect(x: 0, y: 0, width: 16, height: 16))
-        return (1..<256).contains { pixels[$0] != pixels[0] }
+        var samples = [SIMD4<Int>]()
+        samples.reserveCapacity(256)
+        var total = SIMD4<Int>.zero
+        var ink = 0, clear = 0
+        var white = true, black = true
+        for i in stride(from: 0, to: 1024, by: 4) {
+            let rgba = SIMD4(Int(pixels[i]), Int(pixels[i+1]), Int(pixels[i+2]), Int(pixels[i+3]))
+            samples.append(rgba)
+            total &+= rgba
+            if rgba.w < 32 { clear += 1 }
+            guard rgba.w >= 64 else { continue }
+            ink += 1
+            // Neutral glyphs on transparency can follow the panel's foreground
+            // color. Preserve hues, gradients and two-tone artwork.
+            let low = min(rgba.x, rgba.y, rgba.z)
+            let high = max(rgba.x, rgba.y, rgba.z)
+            white = white && high - low <= 12 && low * 4 >= rgba.w * 3
+            black = black && high - low <= 12 && high * 4 <= rgba.w
+        }
+        guard ink >= 3 else { return nil }
+        if clear >= 3 && (white || black) { return .template }
+        let mean = total / 256
+        var distinct = 0
+        for pixel in samples {
+            let difference = pixel &- mean
+            if difference.max() >= 32 || difference.min() <= -32 { distinct += 1 }
+            if distinct >= 3 { return .original }
+        }
+        return nil
     }
 }

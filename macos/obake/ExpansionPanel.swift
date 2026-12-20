@@ -159,6 +159,20 @@ private struct FilterField: View {
     }
 }
 
+struct PanelIcon: View {
+    let image: NSImage
+
+    var body: some View {
+        Image(nsImage: image)
+            .renderingMode(image.isTemplate ? .template : nil)
+            .resizable()
+            .scaledToFit()
+            .frame(width: 18, height: 18)
+            .clipShape(.rect(cornerRadius: 4))
+            .accessibilityHidden(true)
+    }
+}
+
 private struct ExpansionMenu: View {
     @ObservedObject var model: PanelModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -268,12 +282,7 @@ private struct ExpansionMenu: View {
 
     private func icon(_ index: Int) -> some View {
         let item = model.items[index]
-        return Image(nsImage: model.snapshots[item.window.id] ?? item.icon)
-            .resizable()
-            .scaledToFit()
-            .frame(width: 18, height: 18)
-            .clipShape(.rect(cornerRadius: 4))
-            .accessibilityHidden(true)
+        return PanelIcon(image: model.snapshots[item.window.id] ?? item.icon)
     }
 
     private func row(_ index: Int) -> some View {
@@ -382,11 +391,7 @@ final class ExpansionPanel: GlassPanel {
         snapshots = Task { [weak self] in
             let images = await StatusSnapshots.load(capture)
             guard !Task.isCancelled, let self, !closing, PanelPermission.recording.granted else { return }
-            let icons = images.mapValues { image in
-                let scale = 18 / CGFloat(max(image.width, image.height))
-                return NSImage(cgImage: image, size: NSSize(width: CGFloat(image.width) * scale,
-                                                          height: CGFloat(image.height) * scale))
-            }
+            let icons = images.mapValues { $0.icon() }
             cache.record(icons, for: capture)
             if !icons.isEmpty { model.snapshots.merge(icons) { _, new in new } }
         }

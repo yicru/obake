@@ -87,6 +87,16 @@
 "login.error" = "Couldn’t change the login item. %@";
 "panel.tip" = "Click to toggle the panel. Right-click for options.";
 "panel.unknown" = "Unidentified item %d";
+"panel.system.battery" = "Battery";
+"panel.system.bluetooth" = "Bluetooth";
+"panel.system.clock" = "Clock";
+"panel.system.wifi" = "Wi-Fi";
+"panel.system.controlCenter" = "Control Center";
+"panel.system.display" = "Display";
+"panel.system.mirroring" = "Screen Mirroring";
+"panel.system.sound" = "Sound";
+"panel.system.focus" = "Focus";
+"panel.system.nowPlaying" = "Now Playing";
 "panel.empty" = "No icons are hidden on this display.\nChoose Show All to check the divider.";
 "panel.unavailable" = "Couldn’t read the menu bar on this display.\nWait a moment, then choose Retry.";
 "panel.retry" = "Retry";

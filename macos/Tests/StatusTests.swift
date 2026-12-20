@@ -1,4 +1,5 @@
 import AppKit
+import Synchronization
 import Testing
 @testable import obake
 
@@ -146,38 +147,108 @@ struct StatusTests {
         #expect(!replica.matches(.zero))
     }
 
-    @Test func alreadyOrderedOutReplicasStillMoveDuringDiscovery() async {
+    @MainActor @Test func alreadyOrderedOutReplicasStillMoveDuringDiscovery() async {
         let before = [item(1, 1200), item(2, 1150), item(3, 1100)]
         let after = [item(1, -220), item(2, -270, pid: 99)]
-        let owners = await StatusWindow.resolve(before, applications: [42, 43, 44], snapshot: { after }) {
-            applications, _ in
-            if applications.count == 3 {
+        var reads = 0
+        let result = await StatusWindow.resolve(before, applications: [42, 43, 44], snapshot: {
+            reads += 1
+            return after
+        }) { applications, refresh in
+            if !refresh {
                 // The first AX response raced the fold. Another app occupies
                 // the old slot, and one candidate exposes no status extras.
-                return [(42, [after[0].frame]), (43, [before[0].frame])]
+                return [42: .init([after[0].frame]), 43: .init([before[0].frame])]
             }
-            return [(42, [after[0].frame]), (43, [after[1].frame, before[2].frame])]
+            #expect(Set(applications).isSuperset(of: [42, 43]))
+            return [42: .init([after[0].frame]), 43: .init([after[1].frame, before[2].frame])]
         }
-        #expect(owners == [1: 42])
+        #expect(reads == 2)
+        #expect(result.windows == after)
+        #expect(result.sources == [1: 42, 2: 43])
     }
 
     @Test func rejectsAmbiguousAXOwnersAndOverlappingSlots() {
         let left = item(1, -220)
         let right = item(2, -180)
-        let frames: [(pid_t, [CGRect])] = [(42, [left.frame, right.frame]), (43, [right.frame])]
-        #expect(StatusWindow.uniqueOwners(frames, in: [left, right]) == [1: 42])
-        #expect(StatusWindow.uniqueOwners(frames, in: [left, item(3, -220)]).isEmpty)
+        let frames: [pid_t: StatusWindow.Probe] = [42: .init([left.frame, right.frame]), 43: .init([right.frame])]
+        #expect(StatusWindow.match(frames, in: [left, right]).sources == [1: 42])
+        #expect(StatusWindow.match(frames, in: [left, item(3, -220)]).sources.isEmpty)
     }
 
-    @Test func placeholderScreenshotsKeepTheAppIcon() throws {
+    @Test func onlyShortCommunicationFailuresRetryOnceAndRetainPartialResults() async {
+        let slots = (1...26).map { item(UInt32($0), CGFloat($0 * 30)) }
+        let pids = (101...126).map { pid_t($0) }
+        let calls = Mutex<[pid_t: [Float]]>([:])
+        let probes = await StatusWindow.collectFrames(pids, deadline: .now - .seconds(1)) { pid, timeout, limit in
+            calls.withLock { $0[pid, default: []].append(timeout) }
+            let frame = slots[Int(pid) - 101].frame
+            if timeout == 0.01 {
+                if pid == 124 { return .init([], error: .noValue) }
+                if pid == 125 { return .init([frame], error: .cannotComplete) }
+                if pid == 126 { return .init([], error: .cannotComplete) }
+                return .init([frame])
+            }
+            #expect(timeout == 0.03 && limit != nil)
+            #expect(pid == 125 || pid == 126)
+            if pid == 125 { return .init([], error: .cannotComplete) }
+            return .init([frame])
+        }
+        let result = StatusWindow.match(probes, in: slots)
+        let times = calls.withLock { $0 }
+        #expect(times[124] == [0.01])
+        #expect(times[125] == [0.01, 0.03])
+        #expect(times[126] == [0.01, 0.03])
+        #expect(result.sources.count == 25)
+        #expect(result.sources[24] == nil)
+        #expect(result.sources[25] == 125)
+        #expect(result.sources[26] == 126)
+        let normal = await StatusWindow.collectFrames([42], deadline: .now + .seconds(1)) { _, timeout, limit in
+            #expect(timeout == 0.03 && limit == nil)
+            return .init([], error: .cannotComplete)
+        }
+        #expect(normal.isEmpty)
+    }
+
+    @Test func controlCenterNeedsOneRealSlotAndNeverOverridesAnApp() {
+        let windows = (1...4).map { item(UInt32($0), CGFloat($0 * 30), pid: 572) }
+        let empty = CGRect(x: 0, y: 982, width: 0, height: 0)
+        var host = StatusWindow.Probe(Array(repeating: empty, count: 25))
+        host.extras += [
+            .init(frame: windows[0].frame, module: .init(identifier: "com.apple.menuextra.wifi")),
+            .init(frame: windows[1].frame, module: .init(identifier: "com.apple.menuextra.display")),
+            .init(frame: windows[2].frame, module: .init(identifier: nil, description: "画面ミラーリング")),
+            .init(frame: windows[3].frame, module: .clock),
+            .init(frame: windows[3].frame, module: .battery)
+        ]
+        let probes: [pid_t: StatusWindow.Probe] = [572: host, 80: .init([windows[1].frame])]
+        let result = StatusWindow.match(probes, in: windows)
+        #expect(result.sources == [2: 80])
+        #expect(result.modules == [1: .wifi, 3: .mirroring])
+        #expect(StatusWindow.match(probes, in: windows + [item(5, 30, pid: 572)]).modules[1] == nil)
+        for id in ["Item-0", UUID().uuidString, "", "com.apple.menuextra.unknown", "arbitrary title"] {
+            #expect(SystemModule(identifier: id) == nil)
+        }
+    }
+
+    @Test func rejectsNoiseAndAdaptsSmallSymbolsWithoutTintingColor() throws {
         let context = try #require(CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8,
                                              bytesPerRow: 64, space: CGColorSpaceCreateDeviceRGB(),
                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         let blank = try #require(context.makeImage())
-        #expect(!StatusSnapshots.hasContent(blank))
-        context.fill(CGRect(x: 4, y: 4, width: 8, height: 8))
-        let drawn = try #require(context.makeImage())
-        #expect(StatusSnapshots.hasContent(drawn))
+        #expect(StatusSnapshots.style(blank) == nil)
+        func sample(_ color: CGColor, width: Int = 3) throws -> CGImage {
+            context.clear(CGRect(x: 0, y: 0, width: 16, height: 16))
+            context.setFillColor(color)
+            context.fill(CGRect(x: 0, y: 0, width: width, height: width))
+            return try #require(context.makeImage())
+        }
+        #expect(try StatusSnapshots.style(sample(.white, width: 16)) == nil)
+        #expect(try StatusSnapshots.style(sample(.black, width: 1)) == nil)
+        #expect(try StatusSnapshots.style(sample(CGColor(gray: 1, alpha: 0.03), width: 10)) == nil)
+        #expect(try StatusSnapshots.style(sample(.white)) == .template)
+        #expect(try StatusSnapshots.style(sample(.black)) == .template)
+        #expect(try StatusSnapshots.style(sample(CGColor(red: 1, green: 0, blue: 0, alpha: 1))) == .original)
     }
 }
 
@@ -185,6 +256,61 @@ struct StatusTests {
 struct PanelItemCacheTests {
     private func replica(_ id: UInt32, host: pid_t = 77, x: CGFloat = -40) -> StatusWindow {
         StatusWindow(id: id, pid: host, frame: CGRect(x: x, y: 0, width: 24, height: 24), onScreen: false)
+    }
+
+    @Test func reselectsOnceBeforePublishingAndDropsVanishedAndRehostedWindows() async {
+        let before = (1...26).map { replica(UInt32($0), x: CGFloat($0 * 30 - 900)) }
+        let next = Array(before.prefix(24)) + [replica(25, host: 99), replica(27, x: -10)]
+        let final = Array(next.dropFirst()) + [replica(28, x: 20)]
+        var reads = 0
+        let cache = PanelItemCache(lookup: { pid, _ in
+            pid == 99 ? PanelOwner(name: "New host", icon: NSImage(size: .zero)) : nil
+        }, resolve: { targets, snapshot in
+            await StatusWindow.resolve(targets, applications: [77], snapshot: snapshot) { _, _ in [:] }
+        })
+        var rows: [PanelItem] = []
+        await cache.prepare(before, reselect: {
+            reads += 1
+            return reads == 1 ? next : final
+        }) { rows = $0 }?.value
+        #expect(reads == 2)
+        #expect(rows.map(\.window) == Array(next.dropFirst()))
+        #expect(rows.first?.name == formatted("panel.unknown", 1))
+        #expect(rows.dropLast().last?.name == "New host")
+        #expect(rows.last?.name == formatted("panel.unknown", 25))
+    }
+
+    @Test func systemLabelDoesNotRedirectActivationAndReopensWithoutAX() async {
+        let windows = [replica(1)]
+        var scans = 0
+        let cache = PanelItemCache(lookup: { _, _ in nil }, resolve: { targets, _ in
+            scans += 1
+            return .init(windows: targets, modules: [1: .display])
+        })
+        var rows: [PanelItem] = []
+        await cache.prepare(windows) { rows = $0 }?.value
+        #expect(rows.first?.name == SystemModule.display.name)
+        #expect(rows.first?.window == windows.first)
+        let warm = cache.prepare(windows) { rows = $0 }
+        #expect(warm == nil && scans == 1)
+        #expect(rows.first?.window.sourcePID == nil)
+    }
+
+    @Test func laterAppEvidenceSupersedesACachedModuleLabel() async {
+        let windows = [replica(1), replica(2, x: -70)]
+        let icon = NSImage(size: .zero)
+        let cache = PanelItemCache(lookup: { pid, _ in
+            pid == 42 ? PanelOwner(name: "App", icon: icon) : nil
+        }, resolve: { targets, _ in
+            if targets.count == 1 { return .init(windows: targets, modules: [1: .display]) }
+            return .init(windows: targets, sources: [1: 42])
+        })
+        var rows: [PanelItem] = []
+        await cache.prepare([windows[0]]) { rows = $0 }?.value
+        #expect(rows.first?.window.sourcePID == nil)
+        await cache.prepare(windows) { rows = $0 }?.value
+        #expect(rows.first?.name == "App")
+        #expect(rows.first?.window.sourcePID == 42)
     }
 
     @Test func firstPresentationAndReopenUseRealOwnersAndIcons() async {
@@ -195,9 +321,10 @@ struct PanelItemCacheTests {
         let cache = PanelItemCache(lookup: { pid, _ in
             lookups.append(pid)
             return pid == 77 ? nil : PanelOwner(name: "App \(pid)", icon: icon)
-        }, resolve: { targets in
+        }, resolve: { targets, _ in
             scans += 1
-            return Dictionary(uniqueKeysWithValues: targets.map { ($0.id, pid_t($0.id)) })
+            let sources = Dictionary(uniqueKeysWithValues: targets.map { ($0.id, pid_t($0.id)) })
+            return .init(windows: targets, sources: sources)
         })
         var presentations: [[PanelItem]] = []
         let cold = cache.prepare(windows) { presentations.append($0) }
@@ -222,8 +349,8 @@ struct PanelItemCacheTests {
         let direct = replica(2, host: 9, x: -100)
         let cache = PanelItemCache(lookup: { pid, _ in
             pid == 77 ? nil : PanelOwner(name: "App \(pid)", icon: icon)
-        }, resolve: { windows in
-            StatusWindow.uniqueOwners([(42, [cached.frame]), (9, [direct.frame])], in: windows)
+        }, resolve: { windows, _ in
+            StatusWindow.match([42: .init([cached.frame]), 9: .init([direct.frame])], in: windows)
         })
         await cache.prepare([cached]) { _ in }?.value
         var rows: [PanelItem] = []
@@ -239,9 +366,9 @@ struct PanelItemCacheTests {
         var source: pid_t = 42
         let cache = PanelItemCache(lookup: { pid, _ in
             pid == 77 || pid == 78 ? nil : PanelOwner(name: "App \(pid)", icon: icon)
-        }, resolve: { targets in
+        }, resolve: { targets, _ in
             scans.append(targets.map(\.id))
-            return Dictionary(uniqueKeysWithValues: targets.map { ($0.id, source) })
+            return .init(windows: targets, sources: Dictionary(uniqueKeysWithValues: targets.map { ($0.id, source) }))
         })
         var rows: [PanelItem] = []
         func open(_ windows: [StatusWindow]) async {
@@ -265,7 +392,7 @@ struct PanelItemCacheTests {
 
     @Test func cancelledDiscoveryCannotPublishOrPopulateCache() async {
         var delivered = false
-        let cache = PanelItemCache(lookup: { _, _ in nil }, resolve: { _ in [:] })
+        let cache = PanelItemCache(lookup: { _, _ in nil }, resolve: { windows, _ in .init(windows: windows) })
         let pending = cache.prepare([replica(1)]) { _ in delivered = true }
         pending?.cancel()
         await pending?.value
@@ -276,7 +403,7 @@ struct PanelItemCacheTests {
         let icon = NSImage(size: .zero)
         let cache = PanelItemCache(lookup: { pid, _ in
             pid == 1 ? PanelOwner(name: "Resolved", icon: icon) : nil
-        }, resolve: { _ in [1: 1] })
+        }, resolve: { windows, _ in .init(windows: windows, sources: [1: 1]) })
         var rows: [PanelItem] = []
         await cache.prepare([replica(1), replica(2)]) { rows = $0 }?.value
         #expect(rows.map(\.name) == ["Resolved", formatted("panel.unknown", 2)])
@@ -289,7 +416,10 @@ struct PanelItemCacheTests {
         let cache = PanelItemCache(lookup: { _, name in
             lookups += 1
             return PanelOwner(name: name ?? "", icon: icon)
-        }, resolve: { _ in Issue.record("Unexpected AX scan"); return [:] })
+        }, resolve: { windows, _ in
+            Issue.record("Unexpected AX scan")
+            return .init(windows: windows)
+        })
         var windows = [replica(1), replica(2)]
         windows[0].ownerName = "Direct"
         windows[1].ownerName = "Direct"
@@ -303,7 +433,7 @@ struct PanelItemCacheTests {
     @Test func thumbnailsAreBoundedAndRespectExpiryAndRevocation() {
         let icon = NSImage(size: .zero)
         let cache = PanelItemCache(lookup: { _, _ in PanelOwner(name: "Direct", icon: icon) },
-                                   resolve: { _ in [:] })
+                                   resolve: { windows, _ in .init(windows: windows) })
         let windows = (1...70).map { replica(UInt32($0)) }
         let start = ContinuousClock.now
         _ = cache.prepare(windows) { _ in }
