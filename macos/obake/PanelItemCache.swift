@@ -49,6 +49,7 @@ final class PanelItemCache: NSObject {
         let hostName: String?
         let source: pid_t?
         let owner: PanelOwner
+        let isModule: Bool
         var snapshot: NSImage?
         var attempted: ContinuousClock.Instant?
     }
@@ -56,7 +57,8 @@ final class PanelItemCache: NSObject {
     private var entries: [CGWindowID: Entry] = [:]
     private static let limit = 64
     private let lookup: @MainActor (pid_t, String?) -> PanelOwner?
-    private let resolve: @MainActor ([StatusWindow]) async -> [CGWindowID: pid_t]
+    typealias Resolver = @MainActor ([StatusWindow], () -> [StatusWindow]) async -> StatusWindow.Resolution
+    private let resolve: Resolver
 
     override convenience init() {
         self.init(lookup: PanelOwner.lookup, resolve: StatusWindow.discover)
@@ -67,7 +69,7 @@ final class PanelItemCache: NSObject {
     }
 
     init(lookup: @escaping @MainActor (pid_t, String?) -> PanelOwner?,
-         resolve: @escaping @MainActor ([StatusWindow]) async -> [CGWindowID: pid_t]) {
+         resolve: @escaping Resolver) {
         self.lookup = lookup
         self.resolve = resolve
     }
@@ -90,7 +92,8 @@ final class PanelItemCache: NSObject {
 
     /// Deliver synchronously for direct owners and cache hits. On an AX miss
     /// deliver *once*, after assigning unique owners, before creating any views.
-    func prepare(_ windows: [StatusWindow], deliver: @escaping ([PanelItem]) -> Void) -> Task<Void, Never>? {
+    func prepare(_ windows: [StatusWindow], reselect: (() -> [StatusWindow])? = nil,
+                 deliver: @escaping ([PanelItem]) -> Void) -> Task<Void, Never>? {
         var owners: [pid_t: PanelOwner?] = [:]
         func owner(_ pid: pid_t, name: String? = nil) -> PanelOwner? {
             if let hit = owners[pid] { return hit }
@@ -99,8 +102,8 @@ final class PanelItemCache: NSObject {
             return result
         }
 
-        var items = windows.map { window -> PanelItem? in
-            if let entry = entry(for: window) {
+        func known(_ window: StatusWindow, useModule: Bool = true) -> PanelItem? {
+            if let entry = entry(for: window), useModule || !entry.isModule {
                 var live = window
                 live.sourcePID = entry.source
                 return PanelItem(window: live, name: entry.owner.name, icon: entry.owner.icon)
@@ -111,8 +114,9 @@ final class PanelItemCache: NSObject {
             }
             return nil
         }
-        guard items.contains(where: { $0 == nil }) else {
-            deliver(items.compactMap { $0 })
+        let initial = windows.compactMap { known($0) }
+        guard initial.count != windows.count else {
+            deliver(initial)
             return nil
         }
 
@@ -120,19 +124,25 @@ final class PanelItemCache: NSObject {
             guard !Task.isCancelled else { return }
             // Cached and direct windows can overlap an unresolved replica.
             // Keep every slot in the uniqueness check, but fill only misses.
-            let sources = await resolve(windows)
+            let result = await resolve(windows, reselect ?? { windows })
             guard !Task.isCancelled else { return }
-            for index in windows.indices where items[index] == nil {
-                var window = windows[index]
-                if let pid = sources[window.id], let app = owner(pid) {
+            let items = result.windows.enumerated().map { index, current -> PanelItem in
+                var window = current
+                if let item = known(window, useModule: result.sources[window.id] == nil) { return item }
+                if let pid = result.sources[window.id], let app = owner(pid) {
                     window.sourcePID = pid
-                    items[index] = store(app, for: window)
-                } else {
-                    // Never cache a transient failure or an ambiguous AX match.
-                    items[index] = PanelItem(unknown: window, position: index + 1)
+                    return store(app, for: window)
                 }
+                if let module = result.modules[window.id] {
+                    // A host's module label never supplies an activation PID.
+                    let icon = NSImage(systemSymbolName: module.symbol, accessibilityDescription: module.name)
+                    let owner = PanelOwner(name: module.name, icon: icon ?? NSApp.applicationIconImage)
+                    return store(owner, for: window, isModule: true)
+                }
+                // Never cache a transient failure or an ambiguous AX match.
+                return PanelItem(unknown: window, position: index + 1)
             }
-            deliver(items.compactMap { $0 })
+            deliver(items)
         }
     }
 
@@ -142,10 +152,10 @@ final class PanelItemCache: NSObject {
         return entry
     }
 
-    private func store(_ owner: PanelOwner, for window: StatusWindow) -> PanelItem {
+    private func store(_ owner: PanelOwner, for window: StatusWindow, isModule: Bool = false) -> PanelItem {
         if entries.count >= Self.limit, let id = entries.keys.first { entries[id] = nil }
         entries[window.id] = Entry(host: window.pid, hostName: window.ownerName,
-                                   source: window.sourcePID, owner: owner)
+                                   source: window.sourcePID, owner: owner, isModule: isModule)
         return PanelItem(window: window, name: owner.name, icon: owner.icon)
     }
 

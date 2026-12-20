@@ -87,6 +87,16 @@
 "login.error" = "ログイン項目を変更できませんでした。%@";
 "panel.tip" = "クリックでパネルを開閉。右クリックでメニュー";
 "panel.unknown" = "不明な項目 %d";
+"panel.system.battery" = "バッテリー";
+"panel.system.bluetooth" = "Bluetooth";
+"panel.system.clock" = "時計";
+"panel.system.wifi" = "Wi-Fi";
+"panel.system.controlCenter" = "コントロールセンター";
+"panel.system.display" = "ディスプレイ";
+"panel.system.mirroring" = "画面ミラーリング";
+"panel.system.sound" = "サウンド";
+"panel.system.focus" = "集中モード";
+"panel.system.nowPlaying" = "再生中";
 "panel.empty" = "この画面では区切りの左にアイコンがありません。\n通常幅に戻して配置を確認できます。";
 "panel.unavailable" = "この画面のメニューバーを読み取れませんでした。\n少し待ってから再試行してください。";
 "panel.retry" = "再試行";

@@ -269,9 +269,10 @@ enum WindowTests {
         let cache = PanelItemCache(lookup: { pid, _ in
             guard pid != getpid(), let index = windows.firstIndex(where: { pid_t($0.id) == pid }) else { return nil }
             return PanelOwner(name: apps[index].name, icon: apps[index].icon)
-        }, resolve: { targets in
+        }, resolve: { targets, _ in
             scans += 1
-            return Dictionary(uniqueKeysWithValues: targets.map { ($0.id, pid_t($0.id)) })
+            let sources = Dictionary(uniqueKeysWithValues: targets.map { ($0.id, pid_t($0.id)) })
+            return .init(windows: targets, sources: sources)
         })
         for layout in [ExpansionLayout.list, .bar] {
             var options = ExpansionPreferences()
@@ -293,7 +294,28 @@ enum WindowTests {
         print("First presentation resolved 10 replicas, second presentation reused all 10")
     }
 
+    static func checkTemplateSnapshot() {
+        guard let context = CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8,
+                                      bytesPerRow: 64, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { fail("Could not create the white glyph fixture") }
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 4, y: 4, width: 8, height: 8))
+        guard let image = context.makeImage(), let style = StatusSnapshots.style(image)
+        else { fail("Discarded the white glyph") }
+        let icon = StatusSnapshots.Snapshot(image: image, style: style).icon()
+        for scheme in [ColorScheme.light, .dark] {
+            let view = PanelIcon(image: icon).foregroundStyle(.primary).environment(\.colorScheme, scheme)
+            guard let rendered = ImageRenderer(content: view).cgImage,
+                  let color = NSBitmapImageRep(cgImage: rendered).colorAt(x: rendered.width / 2, y: rendered.height / 2)?
+                    .usingColorSpace(.deviceRGB),
+                  color.alphaComponent > 0.8, scheme == .light ? color.brightnessComponent < 0.3 : color.brightnessComponent > 0.7
+            else { fail("Template snapshot did not follow \(scheme) appearance") }
+        }
+    }
+
     static func checkPanelContent() async {
+        checkTemplateSnapshot()
         guard PanelPreview(environment: [:]) == nil,
               PanelPreview(environment: ["OBAKE_PREVIEW_PANEL": "invalid"]) == nil
         else { fail("Preview must be opt-in") }
