@@ -595,8 +595,10 @@ struct StatusSnapshots {
         // Downsampling again to a square can erase a single Retina hairline.
         let size = pixelSize(CGSize(width: image.width, height: image.height))
         let width = min(image.width, Int(size.width)), height = min(image.height, Int(size.height))
-        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
-                                      bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+        // The panel may open on a different display from the captured item.
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: width * 4, space: space,
                                       bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue),
               let pixels = context.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))

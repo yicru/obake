@@ -295,8 +295,9 @@ enum WindowTests {
     }
 
     static func glyph(_ color: CGColor) -> StatusSnapshots.Snapshot {
-        guard let context = CGContext(data: nil, width: 36, height: 36, bitsPerComponent: 8,
-                                      bytesPerRow: 144, space: CGColorSpaceCreateDeviceRGB(),
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: 36, height: 36, bitsPerComponent: 8,
+                                      bytesPerRow: 144, space: space,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { fail("Could not create the 18 pt glyph fixture") }
         context.setFillColor(color)
@@ -307,20 +308,24 @@ enum WindowTests {
     }
 
     static func checkTemplateSnapshot() {
-        let red = CGColor(red: 1, green: 0, blue: 0, alpha: 1)
-        for source in [CGColor.white, .black, red] {
+        let red = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+        for (source, template) in [(CGColor.white, true), (CGColor.black, true), (red.cgColor, false)] {
             let icon = glyph(source).icon()
+            guard icon.isTemplate == template else { fail("Incorrect template classification for \(source)") }
             for scheme in [ColorScheme.light, .dark] {
                 let view = PanelIcon(image: icon).foregroundStyle(.primary).environment(\.colorScheme, scheme)
                 guard let rendered = ImageRenderer(content: view).cgImage,
                       let color = NSBitmapImageRep(cgImage: rendered).colorAt(x: rendered.width / 2, y: rendered.height / 2)?
-                        .usingColorSpace(.deviceRGB), color.alphaComponent > 0.8
+                        .usingColorSpace(.sRGB), color.alphaComponent > 0.8
                 else { fail("Missing glyph in \(scheme) appearance") }
-                if source == red {
-                    guard color.redComponent > 0.8, color.greenComponent < 0.2, color.blueComponent < 0.2
-                    else { fail("Recolored the app's status artwork") }
-                } else if scheme == .light ? color.brightnessComponent >= 0.3 : color.brightnessComponent <= 0.7 {
-                    fail("Template snapshot did not follow \(scheme) appearance")
+                if template {
+                    guard scheme == .light ? color.brightnessComponent < 0.3 : color.brightnessComponent > 0.7
+                    else { fail("Template snapshot did not follow \(scheme) appearance") }
+                } else {
+                    guard abs(color.redComponent - red.redComponent) < 0.1,
+                          abs(color.greenComponent - red.greenComponent) < 0.1,
+                          abs(color.blueComponent - red.blueComponent) < 0.1
+                    else { fail("Changed \(red) to \(color) in \(scheme) appearance") }
                 }
             }
         }
