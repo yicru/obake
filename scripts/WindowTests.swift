@@ -454,6 +454,20 @@ enum WindowTests {
         filtered.close()
     }
 
+    // AppKit and Quartz can lag each other when the runner is busy. Require
+    // two matching observations instead of guessing when layout has settled.
+    static func settledFixture(_ read: () -> StatusWindow?) async -> StatusWindow? {
+        var previous: StatusWindow?
+        let deadline = ContinuousClock.now + .seconds(2)
+        repeat {
+            try? await Task.sleep(for: .milliseconds(50))
+            let current = read()
+            if let current, current == previous { return current }
+            previous = current
+        } while ContinuousClock.now < deadline
+        return nil
+    }
+
     static func checkRefold(_ controller: AppController, fixture: StatusWindow) async {
         let original = controller.panelSnapshot
         let snapshotter = controller.snapshotter
@@ -463,7 +477,10 @@ enum WindowTests {
             controller.snapshotter = snapshotter
         }
         controller.restore()
-        try? await Task.sleep(for: .milliseconds(250))
+        guard let restored = await settledFixture({
+            guard let live = fixture.current, live.matches(fixture.frame) else { return nil }
+            return live
+        }) else { fail("Fixture did not return to normal width at \(fixture.frame)") }
         guard let snapshot = StatusSnapshots.thumbnail(glyph(.black)) else { fail("Missing refold fixture") }
         controller.panelSnapshot = {
             guard let live = fixture.current else { return [] }
@@ -480,7 +497,9 @@ enum WindowTests {
         }
         guard let panel = controller.panel, controller.session.divider == .wide,
               let icon = panel.model.snapshots[fixture.id], panel.model.icon(0).image === icon
-        else { fail("The first frame lost the visible fixture on refold") }
+        else {
+            fail("Missing refold snapshot at \(restored.frame), visible \(restored.onScreen), divider \(controller.session.divider), rows \(controller.panel?.model.items.count ?? 0)")
+        }
         controller.restore()
         guard controller.panelItems == nil, panel.model.snapshots.isEmpty, controller.session.divider == .normal
         else { fail("Normal width retained a status snapshot") }
@@ -574,16 +593,18 @@ enum WindowTests {
         let existing = Set(StatusWindow.read().map(\.id))
         let fixture = NSStatusBar.system.statusItem(withLength: 24)
         fixture.button?.title = "T"
-        try? await Task.sleep(for: .milliseconds(250))
-        guard let window = fixture.button?.window else { fail("Missing status fixture") }
         func fixtureRect() -> CGRect {
-            let frame = window.frame
+            guard let frame = fixture.button?.window?.frame else { return .zero }
             return CGRect(x: frame.minX, y: NSScreen.screens[0].frame.maxY - frame.maxY,
                           width: frame.width, height: frame.height)
         }
-        guard let original = StatusWindow.read().first(where: {
-            !existing.contains($0.id) && $0.matches(fixtureRect())
-        }) else { fail("Cannot match the AppKit fixture to a Quartz status window") }
+        guard let original = await settledFixture({
+            let rect = fixtureRect()
+            return StatusWindow.read().first { !existing.contains($0.id) && $0.matches(rect) }
+        }), let window = fixture.button?.window else {
+            let frames = StatusWindow.read().filter { !existing.contains($0.id) }.map(\.frame)
+            fail("Cannot match the AppKit fixture \(fixtureRect()) to a new Quartz frame in \(frames)")
+        }
         if NSRunningApplication(processIdentifier: original.pid)?.bundleIdentifier?.lowercased() == "com.apple.controlcenter" {
             let unknown = PanelItem(window: original, position: 2)
             guard unknown.name == formatted("panel.unknown", 2), unknown.icon.isValid
@@ -595,11 +616,12 @@ enum WindowTests {
         guard owner.name == NSRunningApplication.current.localizedName, owner.icon.isValid
         else { fail("Missing resolved app name or icon before screen capture") }
         await select(.bar)
-        try? await Task.sleep(for: .milliseconds(250))
-        guard let folded = original.current, folded.matches(fixtureRect()), !folded.onScreen,
-              StatusWindow.read().filter({ $0.id == original.id }).count == 1 else {
-            fail("Lost the fixture after moving it off screen")
-        }
+        guard let folded = await settledFixture({
+            let matches = StatusWindow.read().filter { $0.id == original.id }
+            guard matches.count == 1, let live = matches.first, live.pid == original.pid,
+                  live.matches(fixtureRect()), !live.onScreen else { return nil }
+            return live
+        }) else { fail("Lost the fixture after moving it off screen") }
         if original.pid != getpid(), !controller.hiddenWindows().contains(folded) {
             fail("The panel did not discover the folded replica")
         }
